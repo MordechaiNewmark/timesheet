@@ -631,15 +631,27 @@ async function aiParse(){
   if(!text){toast("Type something to parse first");return}
   b.disabled=true;b.textContent="Reading…";
   try{
-    const r=await fetch("/api/parse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:text,today:today(),projects:S.projects.filter(p=>!p.archived).map(p=>p.name)})});
+    const recent=S.entries.slice().sort((x,y)=>x.date<y.date?1:x.date>y.date?-1:(y.created||0)-(x.created||0)).slice(0,300).map(e=>({id:e.id,date:e.date,project:(proj(e.projectId)||{}).name||"",minutes:Math.round(e.secs/60),description:e.desc||"",billable:!!e.billable,invoiced:!!e.invoiceId}));
+    const r=await fetch("/api/parse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:text,today:today(),projects:S.projects.filter(p=>!p.archived).map(p=>p.name),entries:recent})});
     const j=await r.json().catch(()=>({}));
     if(r.status===401){signedOut("Session expired. Please sign in again.");return}
     if(!r.ok)throw new Error(j.error||"Request failed");
     if(!j.entries.length){toast("No time entries found in that text");return}
     pendingAI=j;
     const find=n=>S.projects.find(p=>p.name.toLowerCase()===n.toLowerCase());
-    const newNames=new Set(j.entries.map(e=>e.project).filter(n=>!find(n)).map(n=>n.toLowerCase()));
-    openModal("Review before adding",'<p class="muted small" style="margin-top:0">'+j.entries.length+" entries"+(newNames.size?", "+newNames.size+" new project"+(newNames.size>1?"s":"")+" will be created":"")+'.</p><div style="max-height:45vh;overflow:auto">'+j.entries.map(e=>'<div class="entry"><div class="t"><b>'+esc(e.project)+(find(e.project)?"":'<span class="tag" style="display:inline">new</span>')+(e.billable?"":'<span class="tag" style="display:inline">non-billable</span>')+"</b><span>"+esc(e.date)+" · "+(esc(e.description)||"No description")+'</span></div><div class="d">'+hm(e.minutes*60)+"</div></div>").join("")+'</div><div class="foot"><button class="btn" data-a="close">Cancel</button><button class="btn primary" data-a="ai-apply">Add all</button></div>',true);
+    // never trust "add" for an exact copy of something already logged
+    j.entries.forEach(e=>{
+      if(e.action!=="add")return;
+      const d=S.entries.find(x=>x.date===e.date&&Math.round(x.secs/60)===e.minutes&&(x.desc||"").toLowerCase()===e.description.toLowerCase()&&((proj(x.projectId)||{}).name||"").toLowerCase()===e.project.toLowerCase());
+      if(d){e.action="skip";e.id=d.id}
+    });
+    const newNames=new Set(j.entries.filter(e=>e.action!=="skip").map(e=>e.project).filter(n=>!find(n)).map(n=>n.toLowerCase()));
+    const count=a=>j.entries.filter(e=>e.action===a).length;
+    openModal("Review changes",'<p class="muted small" style="margin-top:0">'+count("add")+" to add, "+count("update")+" to update, "+count("skip")+" to skip"+(newNames.size?". "+newNames.size+" new project"+(newNames.size>1?"s":"")+" will be created":"")+'.</p><div style="max-height:45vh;overflow:auto">'+j.entries.map((e,n)=>{
+      const old=e.id&&S.entries.find(x=>x.id===e.id);
+      const opts=[["add","Add new"]].concat(old&&!old.invoiceId?[["update","Update"]]:[],[["skip","Skip"]]);
+      return '<div class="entry"><div class="t"><b>'+esc(e.project)+(find(e.project)?"":'<span class="tag" style="display:inline">new</span>')+(e.billable?"":'<span class="tag" style="display:inline">non-billable</span>')+"</b><span>"+esc(e.date)+" · "+(esc(e.description)||"No description")+"</span>"+(old?"<span>Existing: "+esc(old.date)+" · "+esc((proj(old.projectId)||{}).name||"")+" · "+hm(old.secs)+(old.desc?" · "+esc(old.desc):"")+(old.invoiceId?" · invoiced":"")+"</span>":"")+'</div><div class="d">'+hm(e.minutes*60)+'</div><select id="ai-act-'+n+'" style="width:auto" aria-label="Action">'+opts.map(o=>'<option value="'+o[0]+'"'+(o[0]===e.action?" selected":"")+">"+o[1]+"</option>").join("")+"</select></div>";
+    }).join("")+'</div><div class="foot"><button class="btn" data-a="close">Cancel</button><button class="btn primary" data-a="ai-apply">Apply</button></div>',true);
   }catch(e){toast("AI parse failed: "+(e.message||"error"))}
   finally{const nb=$("#ai-b");if(nb){nb.disabled=false;nb.textContent="Parse & preview"}}
 }
@@ -647,13 +659,18 @@ function aiApply(){
   const j=pendingAI;if(!j)return;
   const find=n=>S.projects.find(p=>p.name.toLowerCase()===n.toLowerCase());
   const meta=new Map((j.new_projects||[]).map(p=>[p.name.toLowerCase(),p]));
-  let n=0;
-  j.entries.forEach(e=>{
+  let added=0,updated=0;
+  j.entries.forEach((e,n)=>{
+    const sel=$("#ai-act-"+n),action=sel?sel.value:e.action;
+    if(action==="skip")return;
+    const old=action==="update"?S.entries.find(x=>x.id===e.id):null;
+    if(action==="update"&&(!old||old.invoiceId))return;
     let p=find(e.project);
     if(!p){const m=meta.get(e.project.toLowerCase())||{};p={id:uid(),name:e.project,client:m.client||"",rate:m.rate||0,budget:0,color:COLORS[S.projects.length%COLORS.length],archived:false};S.projects.push(p)}
-    S.entries.push({id:uid(),projectId:p.id,date:e.date,secs:e.minutes*60,desc:e.description,billable:e.billable,created:Date.now()+n});n++;
+    if(old){Object.assign(old,{projectId:p.id,date:e.date,secs:Math.round(old.secs/60)===e.minutes?old.secs:e.minutes*60,desc:e.description||old.desc,billable:e.billable});updated++}
+    else{S.entries.push({id:uid(),projectId:p.id,date:e.date,secs:e.minutes*60,desc:e.description,billable:e.billable,created:Date.now()+n});added++}
   });
-  pendingAI=null;ui.aiText="";save();closeModal();render();toast("Added "+n+(n===1?" entry":" entries"));
+  pendingAI=null;ui.aiText="";save();closeModal();render();toast("Added "+added+", updated "+updated);
 }
 function readEntryForm(){
   const secs=parseDur($("#e-t").value),d=$("#e-d").value;
