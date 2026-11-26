@@ -626,6 +626,28 @@ function stopTimer(){
   save();render();
 }
 let pendingAI=null;
+// A figure for a whole day replaces what is logged that day instead of piling on top of it. Decided here, not by the model.
+function reconcile(items){
+  const key=e=>e.date+"|"+(e.project_named?e.project.toLowerCase():""),seen={};
+  items.forEach(e=>{if(e.day_total)seen[key(e)]=(seen[key(e)]||0)+1});
+  const pname=x=>(proj(x.projectId)||{}).name||"",mins=list=>Math.round(sum(list,x=>x.secs)/60);
+  items.forEach(e=>{
+    if(!e.day_total||seen[key(e)]>1)return;
+    let day=S.entries.filter(x=>x.date===e.date);
+    const same=day.filter(x=>pname(x).toLowerCase()===e.project.toLowerCase());
+    if(e.project_named||same.length)day=same;
+    else if(new Set(day.map(x=>x.projectId)).size>1){e.action="skip";delete e.id;e.note="This day has several projects. Name the project to update it.";return}
+    if(!day.length){e.action="add";delete e.id;return}
+    e.project=pname(day[0]);
+    const total=e.minutes,have=mins(day),open=day.filter(x=>!x.invoiceId).sort((x,y)=>y.secs-x.secs)[0];
+    const rest=open?have-mins([open]):have,many=day.length>1?"This day has "+day.length+" entries totaling "+hm(have*60)+". ":"";
+    e.id=(open||day[0]).id;
+    if(have===total){e.action="skip";e.note=many+"Already logged."}
+    else if(open&&total-rest>=1){e.action="update";e.minutes=total-rest;e.description=open.desc||"";e.billable=!!open.billable;if(many)e.note=many+"Updating one makes the day "+hm(total*60)+"."}
+    else if(total>have){e.action="add";delete e.id;e.minutes=total-have;e.note=many+"Invoiced time is locked, so only the difference is added."}
+    else{e.action="skip";e.note=many+"That is more than "+hm(total*60)+". Check for duplicate or invoiced entries."}
+  });
+}
 async function aiParse(){
   const text=ui.aiText.trim(),b=$("#ai-b");
   if(!text){toast("Type something to parse first");return}
@@ -639,6 +661,7 @@ async function aiParse(){
     if(!j.entries.length){toast("No time entries found in that text");return}
     pendingAI=j;
     const find=n=>S.projects.find(p=>p.name.toLowerCase()===n.toLowerCase());
+    reconcile(j.entries);
     // never trust "add" for an exact copy of something already logged
     j.entries.forEach(e=>{
       if(e.action!=="add")return;
@@ -650,7 +673,7 @@ async function aiParse(){
     openModal("Review changes",'<p class="muted small" style="margin-top:0">'+count("add")+" to add, "+count("update")+" to update, "+count("skip")+" to skip"+(newNames.size?". "+newNames.size+" new project"+(newNames.size>1?"s":"")+" will be created":"")+'.</p><div style="max-height:45vh;overflow:auto">'+j.entries.map((e,n)=>{
       const old=e.id&&S.entries.find(x=>x.id===e.id);
       const opts=[["add","Add new"]].concat(old&&!old.invoiceId?[["update","Update"]]:[],[["skip","Skip"]]);
-      return '<div class="entry"><div class="t"><b>'+esc(e.project)+(find(e.project)?"":'<span class="tag" style="display:inline">new</span>')+(e.billable?"":'<span class="tag" style="display:inline">non-billable</span>')+"</b><span>"+esc(e.date)+" · "+(esc(e.description)||"No description")+"</span>"+(old?"<span>Existing: "+esc(old.date)+" · "+esc((proj(old.projectId)||{}).name||"")+" · "+hm(old.secs)+(old.desc?" · "+esc(old.desc):"")+(old.invoiceId?" · invoiced":"")+"</span>":"")+'</div><div class="d">'+hm(e.minutes*60)+'</div><select id="ai-act-'+n+'" style="width:auto" aria-label="Action">'+opts.map(o=>'<option value="'+o[0]+'"'+(o[0]===e.action?" selected":"")+">"+o[1]+"</option>").join("")+"</select></div>";
+      return '<div class="entry"><div class="t"><b>'+esc(e.project)+(find(e.project)?"":'<span class="tag" style="display:inline">new</span>')+(e.billable?"":'<span class="tag" style="display:inline">non-billable</span>')+"</b><span>"+esc(e.date)+" · "+(esc(e.description)||"No description")+"</span>"+(old?"<span>Existing: "+esc(old.date)+" · "+esc((proj(old.projectId)||{}).name||"")+" · "+hm(old.secs)+(old.desc?" · "+esc(old.desc):"")+(old.invoiceId?" · invoiced":"")+"</span>":"")+(e.note?'<span style="color:var(--warn)">'+esc(e.note)+"</span>":"")+'</div><div class="d">'+hm(e.minutes*60)+'</div><select id="ai-act-'+n+'" style="width:auto" aria-label="Action">'+opts.map(o=>'<option value="'+o[0]+'"'+(o[0]===e.action?" selected":"")+">"+o[1]+"</option>").join("")+"</select></div>";
     }).join("")+'</div><div class="foot"><button class="btn" data-a="close">Cancel</button><button class="btn primary" data-a="ai-apply">Apply</button></div>',true);
   }catch(e){toast("AI parse failed: "+(e.message||"error"))}
   finally{const nb=$("#ai-b");if(nb){nb.disabled=false;nb.textContent="Parse & preview"}}
