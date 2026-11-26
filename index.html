@@ -117,6 +117,8 @@ pre.out{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);b
 .invoice table{color:#111}.invoice th,.invoice td{border-color:#ddd}.invoice th{color:#555}
 .inv-h,.inv-m{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:22px}
 .inv-t{font:600 30px var(--serif);letter-spacing:.04em}
+.inv-bank{margin-top:24px;border:1px solid #ddd;border-radius:8px;padding:14px;break-inside:avoid}
+.inv-bank dl{display:grid;grid-template-columns:auto 1fr;gap:4px 18px;margin:8px 0 0}.inv-bank dt{color:#666}.inv-bank dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 .inv-m span{color:#666;font-size:11px;text-transform:uppercase;letter-spacing:.08em}
 .st{font-size:11px;font-weight:700;border-radius:99px;padding:2px 8px;border:1px solid var(--line);color:var(--muted)}
 .st.paid{color:var(--accent);border-color:var(--accent)}.st.sent{color:var(--warn);border-color:var(--warn)}.st.over{color:var(--danger);border-color:var(--danger)}
@@ -152,7 +154,7 @@ let KEY=LEGACY;
 let user=null,authMode="login",authErr="",authInfo={needsCode:false};
 const COLORS=["#1f6f5c","#c2562f","#3b6fb6","#b9891c","#8a4fa0","#c04a77","#4c8a2f","#5b6b78"];
 let storageOK=true;
-function defaults(){return {projects:[],entries:[],timer:null,invoices:[],recurring:[],settings:{currency:"$",target:40,weekStart:1,biz:{name:"",address:"",email:"",taxId:"",taxRate:0,dueDays:14,payNote:"",payUrl:"",prefix:"INV-",nextNo:1}}}}
+function defaults(){return {projects:[],entries:[],timer:null,invoices:[],recurring:[],settings:{currency:"$",target:40,weekStart:1,biz:{name:"",address:"",email:"",taxId:"",taxRate:0,dueDays:14,payNote:"",payUrl:"",prefix:"INV-",nextNo:1,layout:"summary",achName:"",achBank:"",achRouting:"",achAccount:"",achType:"Checking"}}}}
 function norm(o){const d=defaults();o.invoices=o.invoices||[];o.recurring=o.recurring||[];o.settings=o.settings||d.settings;o.settings.biz=Object.assign(d.settings.biz,o.settings.biz||{});return o}
 function load(){
   try{const r=localStorage.getItem(KEY);if(r){const o=JSON.parse(r);const d=defaults();return {projects:o.projects||[],entries:o.entries||[],timer:o.timer||null,settings:Object.assign(d.settings,o.settings||{})}}}
@@ -418,7 +420,7 @@ function viewReports(){
   if(cand.length){
     if(!cand.find(p=>p.id===ui.inv))ui.inv=cand[0].id;
     const p=proj(ui.inv),items=list.filter(e=>e.projectId===p.id&&e.billable&&!e.invoiceId).sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:0);
-    const lines=items.map(e=>({e,amt:r2(e.secs/3600*(p.rate||0))})),total=sum(lines,l=>l.amt);
+    const lines=items.map(e=>({e,amt:r2(e.secs/3600*(p.rate||0))})),total=invSubtotal(items,p.rate||0);
     h+='<section class="card"><h2>Invoice builder</h2><div class="row" style="margin-bottom:12px"><div class="grow"><label class="f" for="inv-p">Project</label><select id="inv-p">'+cand.map(c=>'<option value="'+c.id+'"'+(c.id===ui.inv?" selected":"")+">"+esc(c.name)+"</option>").join("")+'</select></div><div style="width:150px"><label class="f" for="inv-n">Invoice no.</label><input id="inv-n" value="'+esc(ui.invNo)+'" placeholder="Optional"></div></div><div class="scroll"><table><thead><tr><th>Date</th><th style="text-align:left">Description</th><th>Hours</th><th>Amount</th></tr></thead><tbody>'
      +lines.map(l=>"<tr><td>"+l.e.date+'</td><td style="text-align:left;white-space:normal">'+(esc(l.e.desc)||"—")+"</td><td>"+dec(l.e.secs)+"</td><td>"+money(l.amt)+"</td></tr>").join("")
      +"</tbody><tfoot><tr><td colspan=\"2\">"+esc(p.client||p.name)+" · "+money(p.rate||0)+'/hr</td><td>'+dec(sum(items,e=>e.secs))+"</td><td>"+money(total)+'</td></tr></tfoot></table></div><div class="row" style="margin-top:14px"><button class="btn primary" data-a="inv-create">Create invoice</button><button class="btn" data-a="inv-copy">Copy text</button><button class="btn" data-a="inv-csv">Download CSV</button></div><p class="muted small" style="margin:10px 0 0">Entries already on an invoice are excluded, so nothing is billed twice.</p></section>';
@@ -464,15 +466,17 @@ async function askGo(){
   render();
 }
 /* ---------- invoices ---------- */
+// Summary invoices bill rounded total hours x rate, so the printed math adds up; itemized ones sum the rounded lines.
+function invSubtotal(items,rate){return S.settings.biz.layout==="summary"?r2(r2(sum(items,e=>e.secs)/3600)*rate):r2(sum(items,e=>r2(e.secs/3600*rate)))}
 function createInvoice(){
   const p=proj(ui.inv);if(!p)return;
   const [a,b]=rangeBounds(),bz=S.settings.biz;
   const items=S.entries.filter(e=>e.projectId===p.id&&e.billable&&!e.invoiceId&&e.date>=a&&e.date<=b).sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:0);
   if(!items.length){toast("Nothing to invoice in this range");return}
   const lines=items.map(e=>({date:e.date,desc:e.desc||"Work",secs:e.secs,amt:r2(e.secs/3600*(p.rate||0))}));
-  const subtotal=r2(sum(lines,l=>l.amt)),tax=r2(subtotal*(bz.taxRate||0)/100),id=uid();
+  const subtotal=invSubtotal(items,p.rate||0),tax=r2(subtotal*(bz.taxRate||0)/100),id=uid();
   const custom=(ui.invNo||"").trim(),auto=(bz.prefix||"")+String(bz.nextNo||1).padStart(3,"0");
-  S.invoices.push({id:id,no:custom||auto,projectId:p.id,from:a,to:b,issued:today(),due:addDays(today(),bz.dueDays||14),status:"draft",currency:S.settings.currency,rate:p.rate||0,taxRate:bz.taxRate||0,lines:lines,subtotal:subtotal,tax:tax,total:r2(subtotal+tax)});
+  S.invoices.push({id:id,no:custom||auto,projectId:p.id,from:a,to:b,issued:today(),due:addDays(today(),bz.dueDays||14),status:"draft",layout:bz.layout,currency:S.settings.currency,rate:p.rate||0,taxRate:bz.taxRate||0,lines:lines,subtotal:subtotal,tax:tax,total:r2(subtotal+tax)});
   if(!custom)bz.nextNo=(bz.nextNo||1)+1;
   ui.invNo="";items.forEach(e=>{e.invoiceId=id});save();ui.tab="invoices";render();invoiceModal(id);
 }
@@ -480,12 +484,21 @@ function invoiceModal(id){
   const i=S.invoices.find(x=>x.id===id);if(!i)return;
   const p=proj(i.projectId)||{name:"(deleted project)",client:""},bz=S.settings.biz;
   const m=n=>i.currency+Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+  const sm=i.layout==="summary",foot=(label,val)=>'<tr><td colspan="'+(sm?3:4)+'" style="text-align:right">'+label+"</td><td>"+val+"</td></tr>";
   const body='<div class="invoice"><div class="inv-h"><div><div class="inv-t">INVOICE</div><div>#'+esc(i.no)+'</div></div><div style="text-align:right"><b>'+esc(bz.name||"Your business")+"</b>"+(bz.address?"<br>"+esc(bz.address).replace(/\n/g,"<br>"):"")+(bz.email?"<br>"+esc(bz.email):"")+(bz.taxId?"<br>Tax ID: "+esc(bz.taxId):"")+"</div></div>"
    +'<div class="inv-m"><div><span>Bill to</span><br><b>'+esc(p.client||p.name)+"</b><br>"+esc(p.name)+"</div><div><span>Issued</span> "+i.issued+"<br><span>Due</span> "+i.due+"<br><span>Period</span> "+i.from+" \u2013 "+i.to+"</div></div>"
-   +'<table><thead><tr><th>Date</th><th style="text-align:left">Description</th><th>Hours</th><th>Rate</th><th>Amount</th></tr></thead><tbody>'+i.lines.map(l=>"<tr><td>"+l.date+'</td><td style="text-align:left;white-space:normal">'+esc(l.desc)+"</td><td>"+dec(l.secs)+"</td><td>"+m(i.rate)+"</td><td>"+m(l.amt)+"</td></tr>").join("")
-   +'</tbody><tfoot><tr><td colspan="4" style="text-align:right">Subtotal</td><td>'+m(i.subtotal)+"</td></tr>"+(i.taxRate?'<tr><td colspan="4" style="text-align:right">Tax ('+i.taxRate+'%)</td><td>'+m(i.tax)+"</td></tr>":"")+'<tr><td colspan="4" style="text-align:right">Total due</td><td>'+m(i.total)+"</td></tr></tfoot></table>"
+   +'<table><thead><tr>'+(sm?'<th style="text-align:left">Description</th>':'<th>Date</th><th style="text-align:left">Description</th>')+'<th>Hours</th><th>Rate</th><th>Amount</th></tr></thead><tbody>'
+   +(sm?'<tr><td style="text-align:left;white-space:normal">'+esc(p.name)+" – services</td><td>"+dec(sum(i.lines,l=>l.secs))+"</td><td>"+m(i.rate)+"</td><td>"+m(i.subtotal)+"</td></tr>"
+     :i.lines.map(l=>"<tr><td>"+l.date+'</td><td style="text-align:left;white-space:normal">'+esc(l.desc)+"</td><td>"+dec(l.secs)+"</td><td>"+m(i.rate)+"</td><td>"+m(l.amt)+"</td></tr>").join(""))
+   +'</tbody><tfoot>'+(i.taxRate?foot("Subtotal",m(i.subtotal))+foot("Tax ("+i.taxRate+"%)",m(i.tax)):"")+foot("Total due",m(i.total))+"</tfoot></table>"
+   +achBlock(bz,i.no)
    +(bz.payNote?'<p style="margin-top:20px;white-space:pre-wrap">'+esc(bz.payNote)+"</p>":"")+(bz.payUrl&&/^https?:\/\//i.test(bz.payUrl)?'<p>Pay online: <a href="'+esc(bz.payUrl)+'">'+esc(bz.payUrl)+"</a></p>":"")+(i.status==="paid"?'<p style="color:#1f6f5c;font-weight:700">PAID</p>':"")+"</div>";
   openModal("Invoice "+i.no,body+'<div class="foot noprint"><button class="btn" data-a="close">Close</button><button class="btn primary" data-a="print">Print / Save as PDF</button></div>',true);
+}
+function achBlock(bz,no){
+  if(!bz.achRouting||!bz.achAccount)return"";
+  const rows=[["Account name",bz.achName||bz.name],["Bank",bz.achBank],["Routing number (ABA)",bz.achRouting],["Account number",bz.achAccount],["Account type",bz.achType],["Reference",no]].filter(r=>r[1]);
+  return '<div class="inv-bank"><b>Pay by ACH transfer</b><dl>'+rows.map(r=>"<dt>"+r[0]+"</dt><dd>"+esc(r[1])+"</dd>").join("")+"</dl></div>";
 }
 function invTotals(){const t=today();let out=0,over=0,paid=0;S.invoices.forEach(i=>{if(i.status==="paid")paid+=i.total;else if(i.status==="sent"){out+=i.total;if(i.due<t)over+=i.total}});return{out:out,over:over,paid:paid}}
 function viewInvoices(){
@@ -502,7 +515,7 @@ function viewInvoices(){
 function accountingCsv(kind){
   const rows=[];
   S.invoices.forEach(i=>{const p=proj(i.projectId)||{name:"",client:""},who=p.client||p.name;
-    i.lines.forEach(l=>{rows.push(kind==="xero"?[who,i.no,i.issued,i.due,l.date+" "+l.desc,dec(l.secs),i.rate,"200",i.taxRate?"Tax on Sales":"Tax Exempt"]:[i.no,who,i.issued,i.due,"Services",l.date+" "+l.desc,dec(l.secs),i.rate,l.amt.toFixed(2)])})});
+    (i.layout==="summary"?[{date:i.from+" to "+i.to,desc:"services",secs:sum(i.lines,l=>l.secs),amt:i.subtotal}]:i.lines).forEach(l=>{rows.push(kind==="xero"?[who,i.no,i.issued,i.due,l.date+" "+l.desc,dec(l.secs),i.rate,"200",i.taxRate?"Tax on Sales":"Tax Exempt"]:[i.no,who,i.issued,i.due,"Services",l.date+" "+l.desc,dec(l.secs),i.rate,l.amt.toFixed(2)])})});
   if(!rows.length){toast("No invoices to export");return}
   const head=kind==="xero"?["*ContactName","*InvoiceNumber","*InvoiceDate","*DueDate","Description","*Quantity","*UnitAmount","*AccountCode","*TaxType"]:["InvoiceNo","Customer","InvoiceDate","DueDate","Item(Product/Service)","ItemDescription","ItemQuantity","ItemRate","ItemAmount"];
   saveFile((kind==="xero"?"xero":"quickbooks")+"-invoices.csv",[head].concat(rows).map(r=>r.map(csvCell).join(",")).join("\n"));
@@ -546,7 +559,9 @@ function viewAccount(){
   loadKeys();
   const bz=S.settings.biz,days=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],act=S.projects.filter(p=>!p.archived);
   const bi=(id,label,val,type,w)=>'<div class="field" style="flex:1 1 '+(w||200)+'px"><label class="f" for="b-'+id+'">'+label+'</label><input id="b-'+id+'" type="'+(type||"text")+'" value="'+esc(val)+'"'+(type==="number"?' min="0" step="any"':"")+"></div>";
-  let h='<section class="card"><h2>Business details (shown on invoices)</h2><div class="row">'+bi("name","Business name",bz.name)+bi("email","Email",bz.email)+bi("taxId","Tax ID",bz.taxId,"text",140)+'</div><div class="field"><label class="f" for="b-address">Address</label><textarea id="b-address" rows="2">'+esc(bz.address)+'</textarea></div><div class="row">'+bi("prefix","Invoice prefix",bz.prefix,"text",110)+bi("nextNo","Next number",bz.nextNo,"number",110)+bi("taxRate","Tax %",bz.taxRate,"number",100)+bi("dueDays","Due in (days)",bz.dueDays,"number",110)+'</div>'+bi("payUrl","Payment link (e.g. a Stripe or PayPal link)",bz.payUrl,"url",300)+'<div class="field"><label class="f" for="b-payNote">Payment instructions</label><textarea id="b-payNote" rows="2" placeholder="Bank details, terms, thank-you note">'+esc(bz.payNote)+"</textarea></div></section>";
+  const bs=(id,label,opts,w)=>'<div class="field" style="flex:1 1 '+w+'px"><label class="f" for="b-'+id+'">'+label+'</label><select id="b-'+id+'">'+opts.map(o=>'<option value="'+o[0]+'"'+(bz[id]===o[0]?" selected":"")+">"+o[1]+"</option>").join("")+"</select></div>";
+  let h='<section class="card"><h2>Business details (shown on invoices)</h2><div class="row">'+bi("name","Business name",bz.name)+bi("email","Email",bz.email)+bi("taxId","Tax ID",bz.taxId,"text",140)+'</div><div class="field"><label class="f" for="b-address">Address</label><textarea id="b-address" rows="2">'+esc(bz.address)+'</textarea></div><div class="row">'+bi("prefix","Invoice prefix",bz.prefix,"text",110)+bi("nextNo","Next number",bz.nextNo,"number",110)+bi("taxRate","Tax %",bz.taxRate,"number",100)+bi("dueDays","Due in (days)",bz.dueDays,"number",110)+'</div>'+bs("layout","Invoice layout",[["summary","Summary: total hours × rate"],["itemized","Itemized: one line per entry"]],300)+bi("payUrl","Payment link (e.g. a Stripe or PayPal link)",bz.payUrl,"url",300)+'<div class="field"><label class="f" for="b-payNote">Payment instructions</label><textarea id="b-payNote" rows="2" placeholder="Terms, thank-you note">'+esc(bz.payNote)+"</textarea></div></section>";
+  h+='<section class="card"><h2>Bank details for ACH</h2><p class="muted small" style="margin-top:0">Printed on your invoices once both routing and account number are filled in.</p><div class="row">'+bi("achName","Account holder name",bz.achName)+bi("achBank","Bank name",bz.achBank)+'</div><div class="row">'+bi("achRouting","Routing number (9 digits)",bz.achRouting)+bi("achAccount","Account number",bz.achAccount)+bs("achType","Account type",[["Checking","Checking"],["Savings","Savings"]],140)+"</div></section>";
   h+='<section class="card"><h2>Recurring entries</h2><p class="muted small" style="margin-top:0">Automatically logged on the days you choose, for example a daily standup or a retainer block.</p>';
   h+=S.recurring.length?S.recurring.map(r=>'<div class="entry"><span class="dot" style="background:'+((proj(r.projectId)||{}).color||"#999")+'"></span><div class="t"><b>'+esc((proj(r.projectId)||{name:"(deleted)"}).name)+" \u00b7 "+hm(r.secs)+"</b><span>"+r.days.map(d=>days[d]).join(", ")+(r.desc?" \u00b7 "+esc(r.desc):"")+'</span></div><button class="btn ghost sm" data-a="rc-del" data-id="'+r.id+'">\u2715</button></div>').join(""):'<p class="muted small">None yet.</p>';
   h+=act.length?'<div class="row" style="margin-top:12px;align-items:flex-end"><div class="grow"><label class="f" for="rc-p">Project</label><select id="rc-p">'+act.map(p=>'<option value="'+p.id+'">'+esc(p.name)+"</option>").join("")+'</select></div><div style="width:90px"><label class="f" for="rc-t">Time</label><input id="rc-t" placeholder="0:30"></div><div class="grow"><label class="f" for="rc-x">Description</label><input id="rc-x" maxlength="140"></div></div><div class="row" style="margin-top:10px">'+[1,2,3,4,5,6,0].map(d=>'<label class="chk"><input type="checkbox" id="rc-d'+d+'"'+(d>=1&&d<=5?" checked":"")+"> "+days[d]+"</label>").join("")+'<button class="btn primary" data-a="rc-add">Add rule</button></div>':"";
@@ -584,7 +599,7 @@ function projectModal(id){
 function invoiceText(){
   const [a,b]=rangeBounds(),p=proj(ui.inv);if(!p)return"";
   const items=S.entries.filter(e=>e.projectId===p.id&&e.billable&&!e.invoiceId&&e.date>=a&&e.date<=b).sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:0);
-  const lines=items.map(e=>({e,amt:r2(e.secs/3600*(p.rate||0))})),total=sum(lines,l=>l.amt);
+  const lines=items.map(e=>({e,amt:r2(e.secs/3600*(p.rate||0))})),total=invSubtotal(items,p.rate||0);
   return "INVOICE"+(ui.invNo?" #"+ui.invNo:"")+"\nProject: "+p.name+(p.client?"\nClient: "+p.client:"")+"\nPeriod: "+a+" to "+b+"\n\n"+lines.map(l=>l.e.date+"  "+(l.e.desc||"Work")+"  "+dec(l.e.secs)+"h  "+money(l.amt)).join("\n")+"\n\nTotal hours: "+dec(sum(items,e=>e.secs))+"\nRate: "+money(p.rate||0)+"/hr\nTOTAL DUE: "+money(total);
 }
 
@@ -761,7 +776,7 @@ document.addEventListener("change",ev=>{
       confirmModal("Restore backup?","This replaces everything currently in this browser with "+o.projects.length+" projects and "+o.entries.length+" entries.","Restore",()=>{const d=defaults();S=norm({projects:o.projects,entries:o.entries,invoices:o.invoices||[],recurring:o.recurring||[],timer:null,settings:Object.assign(d.settings,o.settings||{})});save();render();toast("Backup restored")})}
       catch(e){toast("That file isn't a Timesheet backup")}};
     r.readAsText(f);return}
-  if(t.id&&t.id.indexOf("b-")===0){const k=t.id.slice(2),bz=S.settings.biz;bz[k]=["taxRate","dueDays","nextNo"].indexOf(k)>=0?(Math.max(0,Number(t.value))||0):t.value.trim();save();return}
+  if(t.id&&t.id.indexOf("b-")===0){const k=t.id.slice(2),bz=S.settings.biz;bz[k]=["taxRate","dueDays","nextNo"].indexOf(k)>=0?(Math.max(0,Number(t.value))||0):t.value.trim();save();if(k==="achRouting"&&bz[k]&&!/^\d{9}$/.test(bz[k]))toast("A routing number has 9 digits. Please check it.");return}
   if(t.id==="s-cur"){S.settings.currency=t.value.trim()||"$";save();render()}
   else if(t.id==="s-target"){S.settings.target=Math.max(1,Math.min(168,parseFloat(t.value)||40));save();render()}
   else if(t.id==="s-ws"){S.settings.weekStart=+t.value;save();render()}
