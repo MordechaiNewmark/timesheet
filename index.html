@@ -220,11 +220,14 @@ function linkData(o){
       const e=(o.entries||[]).find(e=>e.invoiceId===i.id&&!used.has(e.id)&&e.date===l.date&&e.secs===l.secs&&(e.desc||"Work")===l.desc);
       if(e){l.entryId=e.id;used.add(e.id)}
     });
+    // drafts follow the due date setting; sent and paid invoices keep their date
+    if(i.status==="draft"&&i.issued)i.due=dueFor(o,i.issued);
     // a sent invoice keeps the client details it was sent with
     if(i.status&&i.status!=="draft"&&!i.billTo)i.billTo=billNow(o,i);
   });
   return o;
 }
+function dueFor(o,issued){const n=Number(o.settings&&o.settings.biz&&o.settings.biz.dueDays);return n>0?addDays(issued,n):""}
 function billNow(o,i){
   const p=(o.projects||[]).find(x=>x.id===i.projectId),c=p&&(o.clients||[]).find(x=>x.id===p.clientId)||{};
   return {clientId:c.id||"",name:c.name||"",email:c.email||"",address:c.address||"",project:p?p.name:"(deleted project)"};
@@ -239,9 +242,10 @@ let S=defaults();
 let synced=false,pushT=null,lastAt=0;
 function save(){linkData(S);try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){storageOK=false}schedulePush()}
 function schedulePush(){if(!synced)return;clearTimeout(pushT);pushT=setTimeout(push,400)}
-function push(){
+function push(leaving){
+  const body=JSON.stringify(S);
   pushT=null;
-  return fetch("/api/data",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(S)}).then(async r=>{if(r.status===401)signedOut("Session expired. Please sign in again.");else if(r.ok){const j=await r.json().catch(()=>({}));if(j.updated_at)lastAt=j.updated_at}}).catch(()=>{});
+  return fetch("/api/data",{method:"PUT",headers:{"Content-Type":"application/json"},body:body,keepalive:leaving===true&&new Blob([body]).size<60000}).then(async r=>{if(r.status===401)signedOut("Session expired. Please sign in again.");else if(r.ok){const j=await r.json().catch(()=>({}));if(j.updated_at)lastAt=j.updated_at}}).catch(()=>{});
 }
 async function flush(){if(pushT){clearTimeout(pushT)}await push()}
 async function refresh(){
@@ -371,7 +375,11 @@ function openModal(title,body,wide){
   m.classList.add("open");
   const f=m.querySelector("input:not([type=radio]):not([type=checkbox]),select,textarea");if(f&&!wide)f.focus();
 }
-function closeModal(){$("#modal").classList.remove("open");$("#modal").innerHTML=""}
+function closeModal(){$("#modal").classList.remove("open");$("#modal").innerHTML="";document.title=pageTitle()}
+function invoiceFile(client,project,issued){return [client,project,issued].map(x=>String(x||"").replace(/[\\/:*?"<>|\s]+/g," ").trim()).filter(Boolean).join(" - ")}
+let fileTitle="";
+// while an invoice is open its file name is the page title
+function pageTitle(){const m=$("#modal");if(fileTitle&&m&&String(m.innerHTML).indexOf('class="invoice"')>=0)return fileTitle;return (S.timer?"\u23f1 "+clock(runningSecs())+" \u00b7 ":"")+"Timesheet"}
 function confirmModal(title,text,yesLabel,fn){
   openModal(title,'<p>'+esc(text)+'</p><div class="foot"><button class="btn" data-a="close">Cancel</button><button class="btn danger" id="yes">'+esc(yesLabel)+"</button></div>");
   $("#yes").onclick=()=>{closeModal();fn()};
@@ -510,7 +518,7 @@ function viewReports(){
     if(!cand.find(p=>p.id===ui.inv))ui.inv=cand[0].id;
     const p=proj(ui.inv),items=list.filter(e=>e.projectId===p.id&&e.billable&&!e.invoiceId).sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:0);
     const lines=items.map(e=>({e,amt:r2(e.secs/3600*(p.rate||0))})),total=invSubtotal(items,p.rate||0);
-    h+='<section class="card"><h2>Invoice builder</h2><div class="row" style="margin-bottom:12px"><div class="grow"><label class="f" for="inv-p">Project</label><select id="inv-p">'+cand.map(c=>'<option value="'+c.id+'"'+(c.id===ui.inv?" selected":"")+">"+esc(c.name)+"</option>").join("")+'</select></div><div style="width:150px"><label class="f" for="inv-n">Invoice no.</label><input id="inv-n" value="'+esc(ui.invNo)+'" placeholder="Auto"></div><div><label class="f" for="inv-new-due">Due date (optional)</label><div class="row"><input type="date" id="inv-new-due" value="'+newDue()+'" style="width:160px"><button class="btn sm" data-a="inv-new-nodue">No due date</button></div></div></div><div class="scroll"><table><thead><tr><th>Date</th><th style="text-align:left">Description</th><th>Hours</th><th>Amount</th></tr></thead><tbody>'
+    h+='<section class="card"><h2>Invoice builder</h2><div class="row" style="margin-bottom:12px"><div class="grow"><label class="f" for="inv-p">Project</label><select id="inv-p">'+cand.map(c=>'<option value="'+c.id+'"'+(c.id===ui.inv?" selected":"")+">"+esc(c.name)+"</option>").join("")+'</select></div><div style="width:150px"><label class="f" for="inv-n">Invoice no.</label><input id="inv-n" value="'+esc(ui.invNo)+'" placeholder="Auto"></div></div><div class="scroll"><table><thead><tr><th>Date</th><th style="text-align:left">Description</th><th>Hours</th><th>Amount</th></tr></thead><tbody>'
      +lines.map(l=>"<tr><td>"+l.e.date+'</td><td style="text-align:left;white-space:normal">'+(esc(l.e.desc)||"—")+"</td><td>"+dec(l.e.secs)+"</td><td>"+money(l.amt)+"</td></tr>").join("")
      +"</tbody><tfoot><tr><td colspan=\"2\">"+esc(p.client||p.name)+" · "+money(p.rate||0)+'/hr</td><td>'+dec(sum(items,e=>e.secs))+"</td><td>"+money(total)+'</td></tr></tfoot></table></div><div class="row" style="margin-top:14px"><button class="btn primary" data-a="inv-create">Create invoice</button><button class="btn" data-a="inv-copy">Copy text</button><button class="btn" data-a="inv-csv">Download CSV</button></div><p class="muted small" style="margin:10px 0 0">Entries already on an invoice are excluded, so nothing is billed twice.</p></section>';
   }
@@ -557,8 +565,6 @@ async function askGo(){
 /* ---------- invoices ---------- */
 // Summary invoices bill rounded total hours x rate, so the printed math adds up; itemized ones sum the rounded lines.
 function invSubtotal(items,rate){return S.settings.biz.layout==="summary"?r2(r2(sum(items,e=>e.secs)/3600)*rate):r2(sum(items,e=>r2(e.secs/3600*rate)))}
-// the date picked on the create form, or else the Account setting (blank there means none)
-function newDue(){const n=S.settings.biz.dueDays;return ui.invDue!==undefined?ui.invDue:n===""?"":addDays(today(),n)}
 function createInvoice(){
   const p=proj(ui.inv);if(!p)return;
   const [a,b]=rangeBounds(),bz=S.settings.biz;
@@ -569,9 +575,9 @@ function createInvoice(){
   const custom=(ui.invNo||"").trim(),make=n=>(bz.prefix||"")+String(n).padStart(3,"0"),taken=n=>S.invoices.some(x=>nameKey(x.no)===nameKey(n));
   if(custom&&taken(custom)){toast("Invoice number "+custom+" is already used");return}
   let next=bz.nextNo||1;while(!custom&&taken(make(next)))next++;
-  S.invoices.push({id:id,no:custom||make(next),projectId:p.id,from:a,to:b,issued:today(),due:newDue(),status:"draft",layout:bz.layout,currency:S.settings.currency,rate:p.rate||0,taxRate:bz.taxRate||0,lines:lines,subtotal:subtotal,tax:tax,total:r2(subtotal+tax)});
+  S.invoices.push({id:id,no:custom||make(next),projectId:p.id,from:a,to:b,issued:today(),due:dueFor(S,today()),status:"draft",layout:bz.layout,currency:S.settings.currency,rate:p.rate||0,taxRate:bz.taxRate||0,lines:lines,subtotal:subtotal,tax:tax,total:r2(subtotal+tax)});
   if(!custom)bz.nextNo=next+1;
-  ui.invNo="";delete ui.invDue;items.forEach(e=>{e.invoiceId=id});save();ui.tab="invoices";render();invoiceModal(id);
+  ui.invNo="";items.forEach(e=>{e.invoiceId=id});save();ui.tab="invoices";render();invoiceModal(id);
 }
 function invoiceModal(id){
   const i=S.invoices.find(x=>x.id===id);if(!i)return;
@@ -598,8 +604,9 @@ function invoiceModal(id){
    +'<div class="inv-foot">Payable to <b>'+esc(bz.achName||payee)+"</b>"+(bz.email?" · Questions: "+esc(bz.email):"")+"<br>Thank you for your business.</div></div>";
   const missing=[!(bz.name||bz.contact)?"your business details":"",!(bz.achRouting&&bz.achAccount||bz.zelle)?"your payment details (bank or Zelle)":""].filter(Boolean).join(" and ");
   const hint=missing?'<div class="warn noprint">This invoice is missing '+missing+'. <button class="btn sm" data-a="tab" data-v="account">Add them in Account</button></div>':"";
-  const dueEdit='<div class="field noprint" style="margin-top:12px"><label class="f" for="inv-due">Due date (optional, clear it to remove)</label><div class="row"><input type="date" id="inv-due" data-id="'+i.id+'" value="'+i.due+'" style="width:auto">'+(i.due?'<button class="btn sm" data-a="inv-nodue" data-id="'+i.id+'">Remove due date</button>':"")+"</div></div>";
-  openModal("Invoice "+i.no,hint+body+dueEdit+'<div class="foot noprint"><button class="btn" data-a="close">Close</button><button class="btn primary" data-a="print">Print / Save as PDF</button></div>',true);
+  fileTitle=invoiceFile(to.name,to.project,i.issued);
+  openModal("Invoice "+i.no,hint+body+'<div class="foot noprint"><button class="btn" data-a="close">Close</button><button class="btn primary" data-a="print">Print / Save as PDF</button></div>',true);
+  document.title=pageTitle();
 }
 function payBox(title,rows){return '<div class="inv-bank"><span class="inv-l">'+title+"</span><dl>"+rows.filter(r=>r[1]).map(r=>"<dt>"+r[0]+"</dt><dd>"+esc(r[1])+"</dd>").join("")+"</dl></div>"}
 function zelleBlock(bz,no){return bz.zelle?payBox("Pay with Zelle",[["Send to",bz.zelle],["Recipient name",bz.zelleName||bz.contact||bz.name],["Memo",no]]):""}
@@ -609,7 +616,6 @@ function achBlock(bz,no){
 }
 // drafts follow the current client details; sent and paid invoices keep their own copy
 function billOf(i){return i.billTo&&(i.status!=="draft"||!proj(i.projectId))?i.billTo:billNow(S,i)}
-function setDue(id,due){const i=S.invoices.find(x=>x.id===id);if(!i)return;i.due=due;save();render();invoiceModal(id)}
 function invTotals(){const t=today();let out=0,over=0,paid=0;S.invoices.forEach(i=>{if(i.status==="paid")paid+=i.total;else if(i.status==="sent"){out+=i.total;if(i.due&&i.due<t)over+=i.total}});return{out:out,over:over,paid:paid}}
 function viewInvoices(){
   const t=today(),tt=invTotals(),list=S.invoices.slice().sort((a,b)=>a.issued<b.issued?1:a.issued>b.issued?-1:0);
@@ -670,7 +676,7 @@ function viewAccount(){
   const bz=S.settings.biz,days=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],act=S.projects.filter(p=>!p.archived);
   const bi=(id,label,val,type,w)=>'<div class="field" style="flex:1 1 '+(w||200)+'px"><label class="f" for="b-'+id+'">'+label+'</label><input id="b-'+id+'" type="'+(type||"text")+'" value="'+esc(val)+'"'+(type==="number"?' min="0" step="any"':"")+"></div>";
   const bs=(id,label,opts,w)=>'<div class="field" style="flex:1 1 '+w+'px"><label class="f" for="b-'+id+'">'+label+'</label><select id="b-'+id+'">'+opts.map(o=>'<option value="'+o[0]+'"'+(bz[id]===o[0]?" selected":"")+">"+o[1]+"</option>").join("")+"</select></div>";
-  let h='<section class="card"><h2>Business details (shown on invoices)</h2><div class="row">'+bi("name","Business name",bz.name)+bi("contact","Your name (person to pay)",bz.contact)+bi("email","Email",bz.email)+bi("phone","Phone",bz.phone,"tel")+bi("website","Website",bz.website)+bi("taxId","Tax ID",bz.taxId,"text",140)+'</div><div class="field"><label class="f" for="b-address">Address</label><textarea id="b-address" rows="2">'+esc(bz.address)+'</textarea></div><div class="row">'+bi("prefix","Invoice prefix",bz.prefix,"text",110)+bi("nextNo","Next number",bz.nextNo,"number",110)+bi("taxRate","Tax %",bz.taxRate,"number",100)+bi("dueDays","Due in days (optional)",bz.dueDays,"number",150)+'</div>'+bs("layout","Invoice layout",[["summary","Summary: total hours × rate"],["itemized","Itemized: one line per entry"]],300)+bi("payUrl","Payment link (e.g. a Stripe or PayPal link)",bz.payUrl,"url",300)+'<div class="field"><label class="f" for="b-payNote">Payment instructions</label><textarea id="b-payNote" rows="2" placeholder="Terms, thank-you note">'+esc(bz.payNote)+"</textarea></div></section>";
+  let h='<section class="card"><h2>Business details (shown on invoices)</h2><div class="row">'+bi("name","Business name",bz.name)+bi("contact","Your name (person to pay)",bz.contact)+bi("email","Email",bz.email)+bi("phone","Phone",bz.phone,"tel")+bi("website","Website",bz.website)+bi("taxId","Tax ID",bz.taxId,"text",140)+'</div><div class="field"><label class="f" for="b-address">Address</label><textarea id="b-address" rows="2">'+esc(bz.address)+'</textarea></div><div class="row">'+bi("prefix","Invoice prefix",bz.prefix,"text",110)+bi("nextNo","Next number",bz.nextNo,"number",110)+bi("taxRate","Tax %",bz.taxRate,"number",100)+bi("dueDays","Due in days (0 = no due date)",bz.dueDays,"number",200)+'</div>'+bs("layout","Invoice layout",[["summary","Summary: total hours × rate"],["itemized","Itemized: one line per entry"]],300)+bi("payUrl","Payment link (e.g. a Stripe or PayPal link)",bz.payUrl,"url",300)+'<div class="field"><label class="f" for="b-payNote">Payment instructions</label><textarea id="b-payNote" rows="2" placeholder="Terms, thank-you note">'+esc(bz.payNote)+"</textarea></div></section>";
   h+='<section class="card"><h2>Bank details for ACH</h2><p class="muted small" style="margin-top:0">Printed on your invoices once both routing and account number are filled in.</p><div class="row">'+bi("achName","Account holder name",bz.achName)+bi("achBank","Bank name",bz.achBank)+'</div><div class="row">'+bi("achRouting","Routing number (9 digits)",bz.achRouting)+bi("achAccount","Account number",bz.achAccount)+bs("achType","Account type",[["Checking","Checking"],["Savings","Savings"]],140)+"</div></section>";
   h+='<section class="card"><h2>Zelle</h2><p class="muted small" style="margin-top:0">Printed on your invoices once the email or phone number is filled in.</p><div class="row">'+bi("zelle","Zelle email or phone number",bz.zelle)+bi("zelleName","Name registered with Zelle",bz.zelleName)+"</div></section>";
   h+='<section class="card"><h2>Recurring entries</h2><p class="muted small" style="margin-top:0">Automatically logged on the days you choose, for example a daily standup or a retainer block.</p>';
@@ -692,7 +698,7 @@ function render(){
   const v={track:viewTrack,week:viewWeek,projects:viewProjects,reports:viewReports,invoices:viewInvoices,team:viewTeam,account:viewAccount}[ui.tab]();
   const warn=storageOK?"":'<div class="warn">This view cannot save to your browser, so changes will be lost when you close it. Use <b>Backup (JSON)</b> under Projects to keep your data.</div>';
   $("#main").innerHTML=warn+v;
-  document.title=(S.timer?"⏱ "+clock(runningSecs())+" · ":"")+"Timesheet";
+  document.title=pageTitle();
 }
 
 /* ---------- forms ---------- */
@@ -837,8 +843,6 @@ document.addEventListener("click",async ev=>{
       authMode="login";signedOut("");break}
     case "inv-create":createInvoice();break;
     case "inv-view":invoiceModal(id);break;
-    case "inv-nodue":setDue(id,"");break;
-    case "inv-new-nodue":ui.invDue="";$("#inv-new-due").value="";break;
     case "inv-status":{const i=S.invoices.find(x=>x.id===id);if(i){i.status=el.dataset.v;save();render()}break}
     case "inv-del":confirmModal("Delete invoice?","The invoice is removed and its entries become billable again.","Delete",()=>{S.invoices=S.invoices.filter(x=>x.id!==id);S.entries.forEach(e=>{if(e.invoiceId===id)delete e.invoiceId});save();render()});break;
     case "print":window.print();break;
@@ -924,7 +928,7 @@ document.addEventListener("click",async ev=>{
       confirmModal("Delete project?","This also deletes its "+n+" logged "+(n===1?"entry":"entries")+". Archiving keeps your history instead.","Delete",()=>{S.projects=S.projects.filter(p=>p.id!==id);S.entries=S.entries.filter(e=>e.projectId!==id);save();render()});break}
     case "range":ui.range=el.dataset.v;render();break;
     case "inv-copy":{const t=invoiceText();if(!(await copyText(t,"Invoice copied")))openModal("Invoice text",'<pre class="out">'+esc(t)+'</pre><div class="foot"><button class="btn" data-a="close">Close</button></div>',true);break}
-    case "inv-csv":{const [x,y]=rangeBounds(),p=proj(ui.inv);saveFile("invoice-"+p.name.replace(/\W+/g,"-").toLowerCase()+"-"+x+".csv",csvFor(S.entries.filter(e=>e.projectId===p.id&&e.billable&&!e.invoiceId&&e.date>=x&&e.date<=y)));break}
+    case "inv-csv":{const [x,y]=rangeBounds(),p=proj(ui.inv);saveFile(invoiceFile(p.client,p.name,today())+".csv",csvFor(S.entries.filter(e=>e.projectId===p.id&&e.billable&&!e.invoiceId&&e.date>=x&&e.date<=y)));break}
     case "csv-range":{const [x,y]=rangeBounds();saveFile("timesheet-"+x+"-to-"+y+".csv",csvFor(S.entries.filter(e=>e.date>=x&&e.date<=y)));break}
     case "csv-all":saveFile("timesheet-all.csv",csvFor(S.entries));break;
     case "backup":saveFile("timesheet-backup-"+today()+".json",JSON.stringify(S,null,2));break;
@@ -934,6 +938,9 @@ document.addEventListener("click",async ev=>{
     case "clear":confirmModal("Clear everything?","This deletes all projects, entries and settings from this browser. Consider a backup first.","Delete all",()=>{S=defaults();save();render()});break;
   }
 });
+// business fields save while typing, so a refresh right away doesn't lose them
+function setBiz(t){const k=t.id.slice(2);S.settings.biz[k]=k==="dueDays"&&!t.value.trim()?"":["taxRate","dueDays","nextNo"].indexOf(k)>=0?(Math.max(0,Number(t.value))||0):t.value.trim();save();return k}
+addEventListener("pagehide",()=>{if(pushT){clearTimeout(pushT);push(true)}});
 document.addEventListener("change",ev=>{
   const t=ev.target;
   if(t.id==="file"&&t.files[0]){
@@ -942,9 +949,7 @@ document.addEventListener("change",ev=>{
       confirmModal("Restore backup?","This replaces everything currently in this browser with "+o.projects.length+" projects and "+o.entries.length+" entries.","Restore",()=>{const d=defaults();S=norm({projects:o.projects,clients:o.clients||[],entries:o.entries,invoices:o.invoices||[],recurring:o.recurring||[],timer:null,settings:Object.assign(d.settings,o.settings||{})});save();render();toast("Backup restored")})}
       catch(e){toast("That file isn't a Timesheet backup")}};
     r.readAsText(f);return}
-  if(t.id&&t.id.indexOf("b-")===0){const k=t.id.slice(2),bz=S.settings.biz;bz[k]=k==="dueDays"&&!t.value.trim()?"":["taxRate","dueDays","nextNo"].indexOf(k)>=0?(Math.max(0,Number(t.value))||0):t.value.trim();save();if(k==="achRouting"&&bz[k]&&!/^\d{9}$/.test(bz[k]))toast("A routing number has 9 digits. Please check it.");return}
-  if(t.id==="inv-new-due"){ui.invDue=t.value;return}
-  if(t.id==="inv-due"){setDue(t.dataset.id,t.value);return}
+  if(t.id&&t.id.indexOf("b-")===0){const k=setBiz(t),v=S.settings.biz[k];if(k==="achRouting"&&v&&!/^\d{9}$/.test(v))toast("A routing number has 9 digits. Please check it.");return}
   if(t.id==="s-cur"){S.settings.currency=t.value.trim()||"$";save();render()}
   else if(t.id==="s-target"){S.settings.target=Math.max(1,Math.min(168,parseFloat(t.value)||40));save();render()}
   else if(t.id==="s-ws"){S.settings.weekStart=+t.value;save();render()}
@@ -953,6 +958,7 @@ document.addEventListener("change",ev=>{
 });
 document.addEventListener("input",ev=>{
   const t=ev.target;
+  if(t.id&&t.id.indexOf("b-")===0){setBiz(t);return}
   if(t.id==="td"&&S.timer){S.timer.desc=t.value;save()}
   if(t.id==="inv-n")ui.invNo=t.value;
   if(t.id==="ask-q")ui.askQ=t.value;
@@ -970,7 +976,7 @@ document.addEventListener("keydown",ev=>{
 setInterval(()=>{
   if(!S.timer)return;
   const c=$("#clock");if(c)c.textContent=clock(runningSecs());
-  document.title="⏱ "+clock(runningSecs())+" · Timesheet";
+  document.title=pageTitle();
   if(Math.floor(runningSecs())%30===0)renderHeader();
 },1000);
 boot();
