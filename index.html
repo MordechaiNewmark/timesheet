@@ -198,9 +198,38 @@ let KEY=LEGACY;
 let user=null,authMode="login",authErr="",authInfo={needsCode:false};
 const COLORS=["#1f6f5c","#c2562f","#3b6fb6","#b9891c","#8a4fa0","#c04a77","#4c8a2f","#5b6b78"];
 let storageOK=true;
-function defaults(){return {projects:[],entries:[],timer:null,invoices:[],recurring:[],settings:{currency:"$",target:40,weekStart:1,biz:{name:"",contact:"",phone:"",website:"",address:"",email:"",taxId:"",taxRate:0,dueDays:14,payNote:"",payUrl:"",prefix:"INV-",nextNo:1,layout:"summary",achName:"",achBank:"",achRouting:"",achAccount:"",achType:"Checking",zelle:"",zelleName:""}}}}
-function norm(o){const d=defaults();o.invoices=o.invoices||[];o.recurring=o.recurring||[];o.settings=o.settings||d.settings;o.settings.biz=Object.assign(d.settings.biz,o.settings.biz||{});return o}
-function fromSaved(o){const d=defaults();return norm({projects:o.projects||[],entries:o.entries||[],invoices:o.invoices||[],recurring:o.recurring||[],timer:o.timer||null,settings:Object.assign(d.settings,o.settings||{})})}
+function defaults(){return {projects:[],clients:[],entries:[],timer:null,invoices:[],recurring:[],settings:{currency:"$",target:40,weekStart:1,biz:{name:"",contact:"",phone:"",website:"",address:"",email:"",taxId:"",taxRate:0,dueDays:14,payNote:"",payUrl:"",prefix:"INV-",nextNo:1,layout:"summary",achName:"",achBank:"",achRouting:"",achAccount:"",achType:"Checking",zelle:"",zelleName:""}}}}
+function norm(o){const d=defaults();o.invoices=o.invoices||[];o.recurring=o.recurring||[];o.settings=o.settings||d.settings;o.settings.biz=Object.assign(d.settings.biz,o.settings.biz||{});return linkData(o)}
+const nameKey=n=>String(n||"").trim().replace(/\s+/g," ").toLowerCase();
+// Gives every client and invoice line an id and keeps the links between them. Safe to run repeatedly.
+function linkData(o){
+  o.clients=o.clients||[];
+  (o.projects||[]).forEach(p=>{
+    let c=p.clientId&&o.clients.find(x=>x.id===p.clientId);
+    if(!c&&nameKey(p.client)){
+      c=o.clients.find(x=>nameKey(x.name)===nameKey(p.client));
+      if(!c){c={id:uid(),name:p.client.trim().replace(/\s+/g," "),email:"",address:""};o.clients.push(c)}
+    }
+    if(c){p.clientId=c.id;p.client=c.name}else{delete p.clientId;p.client=""}
+  });
+  (o.invoices||[]).forEach(i=>{
+    const lines=i.lines||[],used=new Set(lines.map(l=>l.entryId).filter(Boolean));
+    lines.forEach(l=>{
+      if(!l.id)l.id=uid();
+      if(l.entryId)return;
+      const e=(o.entries||[]).find(e=>e.invoiceId===i.id&&!used.has(e.id)&&e.date===l.date&&e.secs===l.secs&&(e.desc||"Work")===l.desc);
+      if(e){l.entryId=e.id;used.add(e.id)}
+    });
+    // a sent invoice keeps the client details it was sent with
+    if(i.status&&i.status!=="draft"&&!i.billTo)i.billTo=billNow(o,i);
+  });
+  return o;
+}
+function billNow(o,i){
+  const p=(o.projects||[]).find(x=>x.id===i.projectId),c=p&&(o.clients||[]).find(x=>x.id===p.clientId)||{};
+  return {clientId:c.id||"",name:c.name||"",email:c.email||"",address:c.address||"",project:p?p.name:"(deleted project)"};
+}
+function fromSaved(o){const d=defaults();return norm({projects:o.projects||[],clients:o.clients||[],entries:o.entries||[],invoices:o.invoices||[],recurring:o.recurring||[],timer:o.timer||null,settings:Object.assign(d.settings,o.settings||{})})}
 function load(){
   try{const r=localStorage.getItem(KEY);if(r){return fromSaved(JSON.parse(r))}}
   catch(e){storageOK=false}
@@ -208,7 +237,7 @@ function load(){
 }
 let S=defaults();
 let synced=false,pushT=null,lastAt=0;
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){storageOK=false}schedulePush()}
+function save(){linkData(S);try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){storageOK=false}schedulePush()}
 function schedulePush(){if(!synced)return;clearTimeout(pushT);pushT=setTimeout(push,400)}
 function push(){
   pushT=null;
@@ -432,6 +461,10 @@ function viewProjects(){
      +'</div><button class="btn sm" data-a="share-project" data-id="'+p.id+'">Share</button><button class="btn sm" data-a="edit-project" data-id="'+p.id+'">Edit</button><button class="btn sm" data-a="arch-project" data-id="'+p.id+'">'+(p.archived?"Restore":"Archive")+"</button></div>";
   });
   h+="</section>";
+  if(S.clients.length)h+='<section class="card"><h2>Clients</h2><p class="muted small" style="margin-top:0">Email and address appear under Bill to on invoices. To add a client, type a new name on a project.</p>'+S.clients.slice().sort((x,y)=>x.name.localeCompare(y.name)).map(c=>{
+    const n=S.projects.filter(p=>p.clientId===c.id).length;
+    return '<div class="proj"><div class="grow"><b>'+esc(c.name)+'</b><div class="muted small">'+n+(n===1?" project":" projects")+(c.email?" · "+esc(c.email):"")+(c.address?" · "+esc(c.address.replace(/\n/g,", ")):"")+'</div></div><button class="btn sm" data-a="edit-client" data-id="'+c.id+'">Edit</button>'+(n?"":'<button class="btn ghost sm" data-a="del-client" data-id="'+c.id+'" aria-label="Delete client">\u2715</button>')+"</div>";
+  }).join("")+"</section>";
   const s=S.settings;
   h+='<section class="card"><h2>Settings</h2><div class="row"><div style="width:110px"><label class="f" for="s-cur">Currency</label><input id="s-cur" maxlength="4" value="'+esc(s.currency)+'"></div><div style="width:150px"><label class="f" for="s-target">Weekly target (h)</label><input id="s-target" type="number" min="1" max="168" value="'+s.target+'"></div><div style="width:170px"><label class="f" for="s-ws">Week starts on</label><select id="s-ws"><option value="1"'+(s.weekStart==1?" selected":"")+'>Monday</option><option value="0"'+(s.weekStart==0?" selected":"")+">Sunday</option></select></div></div></section>";
   h+='<section class="card"><h2>Your data</h2><p class="muted small" style="margin-top:0">Everything is stored in this browser. Export a backup now and then, especially before clearing your browser data or switching devices.</p><div class="row"><button class="btn" data-a="csv-all">Export all as CSV</button><button class="btn" data-a="backup">Backup (JSON)</button><button class="btn" data-a="import">Restore backup…</button><input type="file" id="file" accept=".json,application/json" style="display:none"><button class="btn" data-a="sample">Load sample data</button><button class="btn danger" data-a="clear">Clear everything</button></div></section>';
@@ -529,16 +562,18 @@ function createInvoice(){
   const [a,b]=rangeBounds(),bz=S.settings.biz;
   const items=S.entries.filter(e=>e.projectId===p.id&&e.billable&&!e.invoiceId&&e.date>=a&&e.date<=b).sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:0);
   if(!items.length){toast("Nothing to invoice in this range");return}
-  const lines=items.map(e=>({date:e.date,desc:e.desc||"Work",secs:e.secs,amt:r2(e.secs/3600*(p.rate||0))}));
+  const lines=items.map(e=>({id:uid(),entryId:e.id,date:e.date,desc:e.desc||"Work",secs:e.secs,amt:r2(e.secs/3600*(p.rate||0))}));
   const subtotal=invSubtotal(items,p.rate||0),tax=r2(subtotal*(bz.taxRate||0)/100),id=uid();
-  const custom=(ui.invNo||"").trim(),auto=(bz.prefix||"")+String(bz.nextNo||1).padStart(3,"0");
-  S.invoices.push({id:id,no:custom||auto,projectId:p.id,from:a,to:b,issued:today(),due:addDays(today(),bz.dueDays||14),status:"draft",layout:bz.layout,currency:S.settings.currency,rate:p.rate||0,taxRate:bz.taxRate||0,lines:lines,subtotal:subtotal,tax:tax,total:r2(subtotal+tax)});
-  if(!custom)bz.nextNo=(bz.nextNo||1)+1;
+  const custom=(ui.invNo||"").trim(),make=n=>(bz.prefix||"")+String(n).padStart(3,"0"),taken=n=>S.invoices.some(x=>nameKey(x.no)===nameKey(n));
+  if(custom&&taken(custom)){toast("Invoice number "+custom+" is already used");return}
+  let next=bz.nextNo||1;while(!custom&&taken(make(next)))next++;
+  S.invoices.push({id:id,no:custom||make(next),projectId:p.id,from:a,to:b,issued:today(),due:addDays(today(),bz.dueDays||14),status:"draft",layout:bz.layout,currency:S.settings.currency,rate:p.rate||0,taxRate:bz.taxRate||0,lines:lines,subtotal:subtotal,tax:tax,total:r2(subtotal+tax)});
+  if(!custom)bz.nextNo=next+1;
   ui.invNo="";items.forEach(e=>{e.invoiceId=id});save();ui.tab="invoices";render();invoiceModal(id);
 }
 function invoiceModal(id){
   const i=S.invoices.find(x=>x.id===id);if(!i)return;
-  const p=proj(i.projectId)||{name:"(deleted project)",client:""},bz=S.settings.biz;
+  const to=billOf(i),bz=S.settings.biz;
   const m=n=>i.currency+Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
   const sm=i.layout==="summary",foot=(label,val)=>'<tr><td colspan="'+(sm?3:4)+'" style="text-align:right">'+label+"</td><td>"+val+"</td></tr>";
   const day=d=>!d?"":pYmd(d).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
@@ -550,10 +585,10 @@ function invoiceModal(id){
   const row=(first,hours,amt)=>'<tr><td class="what">'+first+"</td><td>"+hours+"</td><td>"+m(i.rate)+"</td><td>"+amt+"</td></tr>";
   const hours=dec(sum(i.lines,l=>l.secs));
   const body='<div class="invoice"><div class="inv-h"><div class="inv-from"><div class="inv-name">'+esc(payee)+"</div>"+from+'</div><div class="inv-title"><div class="inv-t">INVOICE</div>'+(i.status==="paid"?'<div class="inv-paid">PAID</div>':"")+"</div></div>"
-   +'<div class="inv-m"><div><span class="inv-l">Bill to</span><b>'+esc(p.client||p.name)+"</b>"+(p.client?"<br>Project: "+esc(p.name):"")+'</div><dl>'+meta.map(r=>"<dt>"+r[0]+"</dt><dd>"+r[1]+"</dd>").join("")+"</dl></div>"
+   +'<div class="inv-m"><div><span class="inv-l">Bill to</span><b>'+esc(to.name||to.project)+"</b>"+(to.address?"<br>"+multi(to.address):"")+(to.email?"<br>"+esc(to.email):"")+(to.name?"<br>Project: "+esc(to.project):"")+'</div><dl>'+meta.map(r=>"<dt>"+r[0]+"</dt><dd>"+r[1]+"</dd>").join("")+"</dl></div>"
    +'<div class="inv-due"><span>'+(i.status==="paid"?"Total paid":"Amount due by "+day(i.due))+"</span><b>"+m(i.total)+"</b></div>"
    +'<table><thead><tr><th class="what">Description</th><th>Hours</th><th>Rate</th><th>Amount</th></tr></thead><tbody>'
-   +(i.layout==="summary"?row("<b>"+esc(p.name)+" – services</b><small>"+day(i.from)+" – "+day(i.to)+"</small>",hours,m(i.subtotal))
+   +(i.layout==="summary"?row("<b>"+esc(to.project)+" – services</b><small>"+day(i.from)+" – "+day(i.to)+"</small>",hours,m(i.subtotal))
      :i.lines.map(l=>row(esc(l.desc)+"<small>"+day(l.date)+"</small>",dec(l.secs),m(l.amt))).join(""))
    +'</tbody></table><div class="inv-tot">'+tot("Total hours",hours)+(i.taxRate?tot("Subtotal",m(i.subtotal))+tot("Tax ("+i.taxRate+"%)",m(i.tax)):"")+tot("Total due",m(i.total),"grand")+"</div>"
    +achBlock(bz,i.no)+zelleBlock(bz,i.no)
@@ -569,6 +604,8 @@ function achBlock(bz,no){
   if(!bz.achRouting||!bz.achAccount)return"";
   return payBox("Pay by ACH transfer",[["Account name",bz.achName||bz.name||bz.contact],["Bank",bz.achBank],["Routing number (ABA)",bz.achRouting],["Account number",bz.achAccount],["Account type",bz.achType],["Reference",no]]);
 }
+// drafts follow the current client details; sent and paid invoices keep their own copy
+function billOf(i){return i.billTo&&(i.status!=="draft"||!proj(i.projectId))?i.billTo:billNow(S,i)}
 function invTotals(){const t=today();let out=0,over=0,paid=0;S.invoices.forEach(i=>{if(i.status==="paid")paid+=i.total;else if(i.status==="sent"){out+=i.total;if(i.due<t)over+=i.total}});return{out:out,over:over,paid:paid}}
 function viewInvoices(){
   const t=today(),tt=invTotals(),list=S.invoices.slice().sort((a,b)=>a.issued<b.issued?1:a.issued>b.issued?-1:0);
@@ -576,14 +613,14 @@ function viewInvoices(){
   h+='<section class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Invoices</h2><div class="row"><button class="btn sm" data-a="tab" data-v="account">Business &amp; bank details</button><button class="btn sm" data-a="acct-csv" data-v="xero">Xero CSV</button><button class="btn sm" data-a="acct-csv" data-v="qb">QuickBooks CSV</button></div></div>';
   if(!list.length)h+='<p class="muted">No invoices yet. Go to Reports, pick a project and date range, then click Create invoice. Fill in your business details under Account first.</p>';
   else h+='<div class="scroll"><table><thead><tr><th>No.</th><th>Client / project</th><th>Issued</th><th>Due</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>'+list.map(i=>{
-    const p=proj(i.projectId)||{name:"(deleted)",client:""},ov=i.status==="sent"&&i.due<t,next=i.status==="draft"?["sent","Mark sent"]:i.status==="sent"?["paid","Mark paid"]:["sent","Reopen"];
-    return "<tr><td>"+esc(i.no)+'</td><td style="text-align:left">'+esc(p.client||p.name)+"</td><td>"+i.issued+"</td><td>"+i.due+"</td><td>"+money(i.total)+'</td><td><span class="st '+(ov?"over":i.status)+'">'+(ov?"overdue":i.status)+'</span></td><td><button class="btn ghost sm" data-a="inv-view" data-id="'+i.id+'">View</button><button class="btn ghost sm" data-a="inv-status" data-id="'+i.id+'" data-v="'+next[0]+'">'+next[1]+'</button><button class="btn ghost sm" data-a="inv-del" data-id="'+i.id+'" aria-label="Delete invoice">\u2715</button></td></tr>';
+    const to=billOf(i),ov=i.status==="sent"&&i.due<t,next=i.status==="draft"?["sent","Mark sent"]:i.status==="sent"?["paid","Mark paid"]:["sent","Reopen"];
+    return "<tr><td>"+esc(i.no)+'</td><td style="text-align:left">'+esc(to.name||to.project)+"</td><td>"+i.issued+"</td><td>"+i.due+"</td><td>"+money(i.total)+'</td><td><span class="st '+(ov?"over":i.status)+'">'+(ov?"overdue":i.status)+'</span></td><td><button class="btn ghost sm" data-a="inv-view" data-id="'+i.id+'">View</button><button class="btn ghost sm" data-a="inv-status" data-id="'+i.id+'" data-v="'+next[0]+'">'+next[1]+'</button><button class="btn ghost sm" data-a="inv-del" data-id="'+i.id+'" aria-label="Delete invoice">\u2715</button></td></tr>';
   }).join("")+"</tbody></table></div>";
   return h+"</section>";
 }
 function accountingCsv(kind){
   const rows=[];
-  S.invoices.forEach(i=>{const p=proj(i.projectId)||{name:"",client:""},who=p.client||p.name;
+  S.invoices.forEach(i=>{const to=billOf(i),who=to.name||to.project;
     (i.layout==="summary"?[{date:i.from+" to "+i.to,desc:"services",secs:sum(i.lines,l=>l.secs),amt:i.subtotal}]:i.lines).forEach(l=>{rows.push(kind==="xero"?[who,i.no,i.issued,i.due,l.date+" "+l.desc,dec(l.secs),i.rate,"200",i.taxRate?"Tax on Sales":"Tax Exempt"]:[i.no,who,i.issued,i.due,"Services",l.date+" "+l.desc,dec(l.secs),i.rate,l.amt.toFixed(2)])})});
   if(!rows.length){toast("No invoices to export");return}
   const head=kind==="xero"?["*ContactName","*InvoiceNumber","*InvoiceDate","*DueDate","Description","*Quantity","*UnitAmount","*AccountCode","*TaxType"]:["InvoiceNo","Customer","InvoiceDate","DueDate","Item(Product/Service)","ItemDescription","ItemQuantity","ItemRate","ItemAmount"];
@@ -664,7 +701,11 @@ function entryModal(o){
 }
 function projectModal(id){
   const p=id?proj(id):null,col=p?p.color:COLORS[S.projects.length%COLORS.length];
-  openModal(p?"Edit project":"New project",'<div class="field"><label class="f" for="p-n">Project name</label><input id="p-n" maxlength="60" value="'+esc(p?p.name:"")+'"></div><div class="field"><label class="f" for="p-c">Client (optional)</label><input id="p-c" maxlength="60" value="'+esc(p?p.client:"")+'"></div><div class="row"><div class="field grow"><label class="f" for="p-r">Hourly rate ('+esc(S.settings.currency)+')</label><input id="p-r" type="number" min="0" step="0.01" value="'+(p?p.rate:"")+'"></div><div class="field grow"><label class="f" for="p-b">Budget hours (optional)</label><input id="p-b" type="number" min="0" step="0.5" value="'+(p&&p.budget?p.budget:"")+'"></div></div><div class="field"><div class="f" style="font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px">Color</div><div class="swatches">'+COLORS.map((c,i)=>'<input type="radio" name="pc" id="pc'+i+'" value="'+c+'"'+(c===col?" checked":"")+'><label for="pc'+i+'" style="background:'+c+'" aria-label="Color '+(i+1)+'"></label>').join("")+'</div></div><div class="err" id="p-err"></div><div class="foot">'+(p?'<button class="btn danger" data-a="del-project" data-id="'+p.id+'" style="margin-right:auto">Delete</button>':"")+'<button class="btn" data-a="close">Cancel</button><button class="btn primary" data-a="save-project" data-id="'+(p?p.id:"")+'">Save</button></div>');
+  openModal(p?"Edit project":"New project",'<div class="field"><label class="f" for="p-n">Project name</label><input id="p-n" maxlength="60" value="'+esc(p?p.name:"")+'"></div><div class="field"><label class="f" for="p-c">Client (optional)</label><input id="p-c" maxlength="60" list="p-clients" value="'+esc(p?p.client:"")+'"><datalist id="p-clients">'+S.clients.map(c=>'<option value="'+esc(c.name)+'"></option>').join("")+'</datalist></div><div class="row"><div class="field grow"><label class="f" for="p-r">Hourly rate ('+esc(S.settings.currency)+')</label><input id="p-r" type="number" min="0" step="0.01" value="'+(p?p.rate:"")+'"></div><div class="field grow"><label class="f" for="p-b">Budget hours (optional)</label><input id="p-b" type="number" min="0" step="0.5" value="'+(p&&p.budget?p.budget:"")+'"></div></div><div class="field"><div class="f" style="font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px">Color</div><div class="swatches">'+COLORS.map((c,i)=>'<input type="radio" name="pc" id="pc'+i+'" value="'+c+'"'+(c===col?" checked":"")+'><label for="pc'+i+'" style="background:'+c+'" aria-label="Color '+(i+1)+'"></label>').join("")+'</div></div><div class="err" id="p-err"></div><div class="foot">'+(p?'<button class="btn danger" data-a="del-project" data-id="'+p.id+'" style="margin-right:auto">Delete</button>':"")+'<button class="btn" data-a="close">Cancel</button><button class="btn primary" data-a="save-project" data-id="'+(p?p.id:"")+'">Save</button></div>');
+}
+function clientModal(id){
+  const c=S.clients.find(x=>x.id===id);if(!c)return;
+  openModal("Edit client",'<div class="field"><label class="f" for="c-n">Client name</label><input id="c-n" maxlength="60" value="'+esc(c.name)+'"></div><div class="field"><label class="f" for="c-e">Billing email</label><input id="c-e" type="email" maxlength="200" value="'+esc(c.email)+'"></div><div class="field"><label class="f" for="c-a">Billing address</label><textarea id="c-a" rows="3" maxlength="300">'+esc(c.address)+'</textarea></div><div class="err" id="c-err"></div><div class="foot"><button class="btn" data-a="close">Cancel</button><button class="btn primary" data-a="save-client" data-id="'+c.id+'">Save</button></div>');
 }
 function invoiceText(){
   const [a,b]=rangeBounds(),p=proj(ui.inv);if(!p)return"";
@@ -854,13 +895,21 @@ document.addEventListener("click",async ev=>{
     case "wk-next":ui.wk=addDays(weekRange()[0],7);render();break;
     case "wk-this":ui.wk=null;render();break;
     case "new-project":projectModal();break;
+    case "edit-client":clientModal(id);break;
+    case "del-client":if(!S.projects.some(p=>p.clientId===id)){S.clients=S.clients.filter(c=>c.id!==id);save();render()}break;
+    case "save-client":{
+      const c=S.clients.find(x=>x.id===id),n=$("#c-n").value.trim().replace(/\s+/g," ");if(!c)break;
+      if(!n){$("#c-err").textContent="Give the client a name.";break}
+      if(S.clients.some(x=>x.id!==id&&nameKey(x.name)===nameKey(n))){$("#c-err").textContent="Another client already has this name. To combine them, choose it on each project.";break}
+      Object.assign(c,{name:n,email:$("#c-e").value.trim(),address:$("#c-a").value.trim()});
+      save();closeModal();render();break}
     case "edit-project":projectModal(id);break;
     case "arch-project":{const p=proj(id);p.archived=!p.archived;save();render();break}
     case "save-project":{
       const n=$("#p-n").value.trim(),r=parseFloat($("#p-r").value);
       if(!n){$("#p-err").textContent="Give the project a name.";break}
       if(isNaN(r)||r<0){$("#p-err").textContent="Enter an hourly rate (0 if unpaid).";break}
-      const c=document.querySelector("input[name=pc]:checked"),vals={name:n,client:$("#p-c").value.trim(),rate:r,budget:parseFloat($("#p-b").value)||0,color:c?c.value:COLORS[0]};
+      const c=document.querySelector("input[name=pc]:checked"),vals={name:n,client:$("#p-c").value.trim(),clientId:undefined,rate:r,budget:parseFloat($("#p-b").value)||0,color:c?c.value:COLORS[0]};
       if(id)Object.assign(proj(id),vals);else S.projects.push(Object.assign({id:uid(),archived:false},vals));
       save();closeModal();render();break}
     case "del-project":{
@@ -884,7 +933,7 @@ document.addEventListener("change",ev=>{
   if(t.id==="file"&&t.files[0]){
     const f=t.files[0],r=new FileReader();
     r.onload=()=>{try{const o=JSON.parse(r.result);if(!Array.isArray(o.projects)||!Array.isArray(o.entries))throw 0;
-      confirmModal("Restore backup?","This replaces everything currently in this browser with "+o.projects.length+" projects and "+o.entries.length+" entries.","Restore",()=>{const d=defaults();S=norm({projects:o.projects,entries:o.entries,invoices:o.invoices||[],recurring:o.recurring||[],timer:null,settings:Object.assign(d.settings,o.settings||{})});save();render();toast("Backup restored")})}
+      confirmModal("Restore backup?","This replaces everything currently in this browser with "+o.projects.length+" projects and "+o.entries.length+" entries.","Restore",()=>{const d=defaults();S=norm({projects:o.projects,clients:o.clients||[],entries:o.entries,invoices:o.invoices||[],recurring:o.recurring||[],timer:null,settings:Object.assign(d.settings,o.settings||{})});save();render();toast("Backup restored")})}
       catch(e){toast("That file isn't a Timesheet backup")}};
     r.readAsText(f);return}
   if(t.id&&t.id.indexOf("b-")===0){const k=t.id.slice(2),bz=S.settings.biz;bz[k]=["taxRate","dueDays","nextNo"].indexOf(k)>=0?(Math.max(0,Number(t.value))||0):t.value.trim();save();if(k==="achRouting"&&bz[k]&&!/^\d{9}$/.test(bz[k]))toast("A routing number has 9 digits. Please check it.");return}
@@ -905,7 +954,7 @@ document.addEventListener("keydown",ev=>{
   if(ev.key==="Enter"&&ev.target.closest&&ev.target.closest("#authform")){ev.preventDefault();const ab=document.querySelector("[data-a=auth-submit]");if(ab)ab.click();return}
   if(ev.key==="Escape")closeModal();
   if(ev.key==="Enter"&&ev.target.tagName==="INPUT"&&ev.target.type!=="checkbox"){
-    const m=$("#modal.open [data-a=save-entry],#modal.open [data-a=save-project]");
+    const m=$("#modal.open [data-a=save-entry],#modal.open [data-a=save-project],#modal.open [data-a=save-client]");
     if(m)m.click();else if(ev.target.id==="mt"||ev.target.id==="mx"){const b=document.querySelector("[data-a=add-manual]");if(b)b.click()}
     else if(ev.target.id==="td"){const b=document.querySelector("[data-a=start]");if(b)b.click()}
   }
