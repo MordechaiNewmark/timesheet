@@ -112,13 +112,24 @@ tfoot td{font-weight:700;border-bottom:0}
 .warn{background:color-mix(in srgb,var(--warn) 14%,var(--card));border:1px solid var(--warn);border-radius:12px;padding:10px 14px;margin-bottom:16px;font-size:14px}
 pre.out{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;font:13px/1.5 ui-monospace,Menlo,monospace;max-height:50vh;overflow:auto}
 
-.invoice{background:#fff;color:#111;border-radius:10px;padding:26px;font-size:14px}
-.invoice table{color:#111}.invoice th,.invoice td{border-color:#ddd}.invoice th{color:#555}
-.inv-h,.inv-m{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:22px}
-.inv-t{font:600 30px var(--serif);letter-spacing:.04em}
-.inv-bank{margin-top:24px;border:1px solid #ddd;border-radius:8px;padding:14px;break-inside:avoid}
-.inv-bank dl{display:grid;grid-template-columns:auto 1fr;gap:4px 18px;margin:8px 0 0}.inv-bank dt{color:#666}.inv-bank dd{margin:0;font-weight:600;overflow-wrap:anywhere}
-.inv-m span{color:#666;font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+.invoice{background:#fff;color:#1c2321;border-radius:10px;border-top:6px solid #1f6f5c;padding:28px;font-size:14px;line-height:1.5;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.invoice table{color:inherit}.invoice th{background:#f1f5f3;color:#4c5a55;font-size:11px;text-transform:uppercase;letter-spacing:.08em;border:0}
+.invoice td{border-color:#e4e8e6;vertical-align:top}.invoice .what{text-align:left;white-space:normal;width:100%}.invoice small{display:block;color:#6b7672}
+.inv-h,.inv-m{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap}
+.inv-from{color:#4c5a55;overflow-wrap:anywhere}.inv-name{font-size:22px;font-weight:700;color:#1c2321;margin-bottom:2px}
+.inv-title{margin-left:auto;text-align:right}.inv-t{font-size:30px;font-weight:700;letter-spacing:.14em;color:#1f6f5c}
+.inv-paid{display:inline-block;border:2px solid #1f6f5c;color:#1f6f5c;font-weight:700;letter-spacing:.14em;border-radius:6px;padding:0 10px}
+.inv-m{border-top:1px solid #e4e8e6;margin-top:20px;padding-top:18px}.inv-m b{font-size:16px}
+.inv-l{display:block;color:#6b7672;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px}
+.inv-m dl,.inv-bank dl{display:grid;grid-template-columns:auto auto;gap:3px 18px;margin:0}.inv-m dt,.inv-bank dt{color:#6b7672}.inv-m dd{margin:0;text-align:right;font-weight:600}
+.inv-due{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:#e7f1ed;border-radius:8px;padding:12px 16px;margin:18px 0}.inv-due span{font-weight:600;color:#2f5348}.inv-due b{font-size:24px;color:#1f6f5c}
+.inv-tot{margin:12px 0 0 auto;max-width:280px}.inv-tot div{display:flex;justify-content:space-between;gap:16px;padding:4px 8px}.inv-tot .grand{border-top:2px solid #1f6f5c;margin-top:6px;padding-top:8px;font-size:17px;font-weight:700}
+.inv-bank{margin-top:24px;border:1px solid #e4e8e6;background:#fafbfa;border-radius:8px;padding:14px 16px;break-inside:avoid}
+.inv-bank dl{grid-template-columns:auto 1fr}.inv-bank dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.inv-note{margin-top:18px;overflow-wrap:anywhere}.invoice a{color:#1f6f5c}
+.inv-foot{margin-top:28px;border-top:1px solid #e4e8e6;padding-top:14px;text-align:center;color:#6b7672;font-size:13px;break-inside:avoid}
+@media print{.sheet.wide{max-width:none}.invoice{padding:16px 0 0;font-size:12.5px;line-height:1.4}.inv-m{margin-top:14px;padding-top:12px}.inv-due{margin:12px 0}.inv-bank{margin-top:16px}.inv-note{margin-top:12px}.inv-foot{margin-top:16px;padding-top:10px}}
+@media screen and (max-width:560px){.invoice{padding:16px 12px;font-size:13px}.invoice th,.invoice td{padding:8px 4px}.invoice th{letter-spacing:0}.inv-t{font-size:22px}.inv-name{font-size:18px}.inv-m dl{width:100%;justify-content:space-between}}
 .st{font-size:11px;font-weight:700;border-radius:99px;padding:2px 8px;border:1px solid var(--line);color:var(--muted)}
 .st.paid{color:var(--accent);border-color:var(--accent)}.st.sent{color:var(--warn);border-color:var(--warn)}.st.over{color:var(--danger);border-color:var(--danger)}
 .ans{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:12px}
@@ -187,10 +198,11 @@ let KEY=LEGACY;
 let user=null,authMode="login",authErr="",authInfo={needsCode:false};
 const COLORS=["#1f6f5c","#c2562f","#3b6fb6","#b9891c","#8a4fa0","#c04a77","#4c8a2f","#5b6b78"];
 let storageOK=true;
-function defaults(){return {projects:[],entries:[],timer:null,invoices:[],recurring:[],settings:{currency:"$",target:40,weekStart:1,biz:{name:"",address:"",email:"",taxId:"",taxRate:0,dueDays:14,payNote:"",payUrl:"",prefix:"INV-",nextNo:1,layout:"summary",achName:"",achBank:"",achRouting:"",achAccount:"",achType:"Checking"}}}}
+function defaults(){return {projects:[],entries:[],timer:null,invoices:[],recurring:[],settings:{currency:"$",target:40,weekStart:1,biz:{name:"",contact:"",phone:"",website:"",address:"",email:"",taxId:"",taxRate:0,dueDays:14,payNote:"",payUrl:"",prefix:"INV-",nextNo:1,layout:"summary",achName:"",achBank:"",achRouting:"",achAccount:"",achType:"Checking"}}}}
 function norm(o){const d=defaults();o.invoices=o.invoices||[];o.recurring=o.recurring||[];o.settings=o.settings||d.settings;o.settings.biz=Object.assign(d.settings.biz,o.settings.biz||{});return o}
+function fromSaved(o){const d=defaults();return norm({projects:o.projects||[],entries:o.entries||[],invoices:o.invoices||[],recurring:o.recurring||[],timer:o.timer||null,settings:Object.assign(d.settings,o.settings||{})})}
 function load(){
-  try{const r=localStorage.getItem(KEY);if(r){const o=JSON.parse(r);const d=defaults();return {projects:o.projects||[],entries:o.entries||[],timer:o.timer||null,settings:Object.assign(d.settings,o.settings||{})}}}
+  try{const r=localStorage.getItem(KEY);if(r){return fromSaved(JSON.parse(r))}}
   catch(e){storageOK=false}
   return defaults();
 }
@@ -217,9 +229,9 @@ async function hydrate(){
     const r=await fetch("/api/data",{cache:"no-store"});
     if(r.status===401){signedOut("Session expired. Please sign in again.");return}
     if(!r.ok)throw 0;
-    const j=await r.json(),d=defaults();
+    const j=await r.json();
     lastAt=j.updated_at||0;
-    if(j.state){S={projects:j.state.projects||[],entries:j.state.entries||[],timer:j.state.timer||null,settings:Object.assign(d.settings,j.state.settings||{})};try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+    if(j.state){S=fromSaved(j.state);try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
     else if(!S.projects.length&&!S.entries.length){const l=readLegacy();if(l)S=l}
     synced=true;
     norm(S);if(applyRecurring())save();
@@ -529,26 +541,38 @@ function invoiceModal(id){
   const p=proj(i.projectId)||{name:"(deleted project)",client:""},bz=S.settings.biz;
   const m=n=>i.currency+Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
   const sm=i.layout==="summary",foot=(label,val)=>'<tr><td colspan="'+(sm?3:4)+'" style="text-align:right">'+label+"</td><td>"+val+"</td></tr>";
-  const body='<div class="invoice"><div class="inv-h"><div><div class="inv-t">INVOICE</div><div>#'+esc(i.no)+'</div></div><div style="text-align:right"><b>'+esc(bz.name||"Your business")+"</b>"+(bz.address?"<br>"+esc(bz.address).replace(/\n/g,"<br>"):"")+(bz.email?"<br>"+esc(bz.email):"")+(bz.taxId?"<br>Tax ID: "+esc(bz.taxId):"")+"</div></div>"
-   +'<div class="inv-m"><div><span>Bill to</span><br><b>'+esc(p.client||p.name)+"</b><br>"+esc(p.name)+"</div><div><span>Issued</span> "+i.issued+"<br><span>Due</span> "+i.due+"<br><span>Period</span> "+i.from+" \u2013 "+i.to+"</div></div>"
-   +'<table><thead><tr>'+(sm?'<th style="text-align:left">Description</th>':'<th>Date</th><th style="text-align:left">Description</th>')+'<th>Hours</th><th>Rate</th><th>Amount</th></tr></thead><tbody>'
-   +(sm?'<tr><td style="text-align:left;white-space:normal">'+esc(p.name)+" – services</td><td>"+dec(sum(i.lines,l=>l.secs))+"</td><td>"+m(i.rate)+"</td><td>"+m(i.subtotal)+"</td></tr>"
-     :i.lines.map(l=>"<tr><td>"+l.date+'</td><td style="text-align:left;white-space:normal">'+esc(l.desc)+"</td><td>"+dec(l.secs)+"</td><td>"+m(i.rate)+"</td><td>"+m(l.amt)+"</td></tr>").join(""))
-   +'</tbody><tfoot>'+(i.taxRate?foot("Subtotal",m(i.subtotal))+foot("Tax ("+i.taxRate+"%)",m(i.tax)):"")+foot("Total due",m(i.total))+"</tfoot></table>"
+  const day=d=>!d?"":pYmd(d).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
+  const multi=t=>esc(t).replace(/\n/g,"<br>");
+  const payee=bz.name||bz.contact||"Your business";
+  const from=[bz.contact&&bz.contact!==payee?esc(bz.contact):"",bz.address?multi(bz.address):"",esc(bz.email),esc(bz.phone),esc(bz.website),bz.taxId?"Tax ID: "+esc(bz.taxId):""].filter(Boolean).join("<br>");
+  const meta=[["Invoice no.",esc(i.no)],["Issue date",day(i.issued)],["Due date",day(i.due)],["Service period",day(i.from)+" – "+day(i.to)]];
+  const tot=(label,val,cls)=>'<div'+(cls?' class="'+cls+'"':"")+"><span>"+label+"</span><span>"+val+"</span></div>";
+  const row=(first,hours,amt)=>'<tr><td class="what">'+first+"</td><td>"+hours+"</td><td>"+m(i.rate)+"</td><td>"+amt+"</td></tr>";
+  const hours=dec(sum(i.lines,l=>l.secs));
+  const body='<div class="invoice"><div class="inv-h"><div class="inv-from"><div class="inv-name">'+esc(payee)+"</div>"+from+'</div><div class="inv-title"><div class="inv-t">INVOICE</div>'+(i.status==="paid"?'<div class="inv-paid">PAID</div>':"")+"</div></div>"
+   +'<div class="inv-m"><div><span class="inv-l">Bill to</span><b>'+esc(p.client||p.name)+"</b>"+(p.client?"<br>Project: "+esc(p.name):"")+'</div><dl>'+meta.map(r=>"<dt>"+r[0]+"</dt><dd>"+r[1]+"</dd>").join("")+"</dl></div>"
+   +'<div class="inv-due"><span>'+(i.status==="paid"?"Total paid":"Amount due by "+day(i.due))+"</span><b>"+m(i.total)+"</b></div>"
+   +'<table><thead><tr><th class="what">Description</th><th>Hours</th><th>Rate</th><th>Amount</th></tr></thead><tbody>'
+   +(i.layout==="summary"?row("<b>"+esc(p.name)+" – services</b><small>"+day(i.from)+" – "+day(i.to)+"</small>",hours,m(i.subtotal))
+     :i.lines.map(l=>row(esc(l.desc)+"<small>"+day(l.date)+"</small>",dec(l.secs),m(l.amt))).join(""))
+   +'</tbody></table><div class="inv-tot">'+tot("Total hours",hours)+(i.taxRate?tot("Subtotal",m(i.subtotal))+tot("Tax ("+i.taxRate+"%)",m(i.tax)):"")+tot("Total due",m(i.total),"grand")+"</div>"
    +achBlock(bz,i.no)
-   +(bz.payNote?'<p style="margin-top:20px;white-space:pre-wrap">'+esc(bz.payNote)+"</p>":"")+(bz.payUrl&&/^https?:\/\//i.test(bz.payUrl)?'<p>Pay online: <a href="'+esc(bz.payUrl)+'">'+esc(bz.payUrl)+"</a></p>":"")+(i.status==="paid"?'<p style="color:#1f6f5c;font-weight:700">PAID</p>':"")+"</div>";
-  openModal("Invoice "+i.no,body+'<div class="foot noprint"><button class="btn" data-a="close">Close</button><button class="btn primary" data-a="print">Print / Save as PDF</button></div>',true);
+   +(bz.payNote?'<div class="inv-note"><span class="inv-l">Notes</span>'+multi(bz.payNote)+"</div>":"")+(bz.payUrl&&/^https?:\/\//i.test(bz.payUrl)?'<div class="inv-note"><span class="inv-l">Pay online</span><a href="'+esc(bz.payUrl)+'">'+esc(bz.payUrl)+"</a></div>":"")
+   +'<div class="inv-foot">Payable to <b>'+esc(bz.achName||payee)+"</b>"+(bz.email?" · Questions: "+esc(bz.email):"")+"<br>Thank you for your business.</div></div>";
+  const missing=[!(bz.name||bz.contact)?"your business details":"",!(bz.achRouting&&bz.achAccount)?"your bank details":""].filter(Boolean).join(" and ");
+  const hint=missing?'<div class="warn noprint">This invoice is missing '+missing+'. <button class="btn sm" data-a="tab" data-v="account">Add them in Account</button></div>':"";
+  openModal("Invoice "+i.no,hint+body+'<div class="foot noprint"><button class="btn" data-a="close">Close</button><button class="btn primary" data-a="print">Print / Save as PDF</button></div>',true);
 }
 function achBlock(bz,no){
   if(!bz.achRouting||!bz.achAccount)return"";
-  const rows=[["Account name",bz.achName||bz.name],["Bank",bz.achBank],["Routing number (ABA)",bz.achRouting],["Account number",bz.achAccount],["Account type",bz.achType],["Reference",no]].filter(r=>r[1]);
-  return '<div class="inv-bank"><b>Pay by ACH transfer</b><dl>'+rows.map(r=>"<dt>"+r[0]+"</dt><dd>"+esc(r[1])+"</dd>").join("")+"</dl></div>";
+  const rows=[["Account name",bz.achName||bz.name||bz.contact],["Bank",bz.achBank],["Routing number (ABA)",bz.achRouting],["Account number",bz.achAccount],["Account type",bz.achType],["Reference",no]].filter(r=>r[1]);
+  return '<div class="inv-bank"><span class="inv-l">Pay by ACH transfer</span><dl>'+rows.map(r=>"<dt>"+r[0]+"</dt><dd>"+esc(r[1])+"</dd>").join("")+"</dl></div>";
 }
 function invTotals(){const t=today();let out=0,over=0,paid=0;S.invoices.forEach(i=>{if(i.status==="paid")paid+=i.total;else if(i.status==="sent"){out+=i.total;if(i.due<t)over+=i.total}});return{out:out,over:over,paid:paid}}
 function viewInvoices(){
   const t=today(),tt=invTotals(),list=S.invoices.slice().sort((a,b)=>a.issued<b.issued?1:a.issued>b.issued?-1:0);
   let h='<div class="tiles"><div class="tile"><div class="eyebrow">Outstanding</div><div class="v">'+money(tt.out)+'</div></div><div class="tile"><div class="eyebrow">Overdue</div><div class="v" style="color:'+(tt.over?"var(--danger)":"inherit")+'">'+money(tt.over)+'</div></div><div class="tile"><div class="eyebrow">Paid</div><div class="v">'+money(tt.paid)+'</div></div><div class="tile"><div class="eyebrow">Invoices</div><div class="v">'+list.length+"</div></div></div>";
-  h+='<section class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Invoices</h2><div class="row"><button class="btn sm" data-a="acct-csv" data-v="xero">Xero CSV</button><button class="btn sm" data-a="acct-csv" data-v="qb">QuickBooks CSV</button></div></div>';
+  h+='<section class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Invoices</h2><div class="row"><button class="btn sm" data-a="tab" data-v="account">Business &amp; bank details</button><button class="btn sm" data-a="acct-csv" data-v="xero">Xero CSV</button><button class="btn sm" data-a="acct-csv" data-v="qb">QuickBooks CSV</button></div></div>';
   if(!list.length)h+='<p class="muted">No invoices yet. Go to Reports, pick a project and date range, then click Create invoice. Fill in your business details under Account first.</p>';
   else h+='<div class="scroll"><table><thead><tr><th>No.</th><th>Client / project</th><th>Issued</th><th>Due</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>'+list.map(i=>{
     const p=proj(i.projectId)||{name:"(deleted)",client:""},ov=i.status==="sent"&&i.due<t,next=i.status==="draft"?["sent","Mark sent"]:i.status==="sent"?["paid","Mark paid"]:["sent","Reopen"];
@@ -604,7 +628,7 @@ function viewAccount(){
   const bz=S.settings.biz,days=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],act=S.projects.filter(p=>!p.archived);
   const bi=(id,label,val,type,w)=>'<div class="field" style="flex:1 1 '+(w||200)+'px"><label class="f" for="b-'+id+'">'+label+'</label><input id="b-'+id+'" type="'+(type||"text")+'" value="'+esc(val)+'"'+(type==="number"?' min="0" step="any"':"")+"></div>";
   const bs=(id,label,opts,w)=>'<div class="field" style="flex:1 1 '+w+'px"><label class="f" for="b-'+id+'">'+label+'</label><select id="b-'+id+'">'+opts.map(o=>'<option value="'+o[0]+'"'+(bz[id]===o[0]?" selected":"")+">"+o[1]+"</option>").join("")+"</select></div>";
-  let h='<section class="card"><h2>Business details (shown on invoices)</h2><div class="row">'+bi("name","Business name",bz.name)+bi("email","Email",bz.email)+bi("taxId","Tax ID",bz.taxId,"text",140)+'</div><div class="field"><label class="f" for="b-address">Address</label><textarea id="b-address" rows="2">'+esc(bz.address)+'</textarea></div><div class="row">'+bi("prefix","Invoice prefix",bz.prefix,"text",110)+bi("nextNo","Next number",bz.nextNo,"number",110)+bi("taxRate","Tax %",bz.taxRate,"number",100)+bi("dueDays","Due in (days)",bz.dueDays,"number",110)+'</div>'+bs("layout","Invoice layout",[["summary","Summary: total hours × rate"],["itemized","Itemized: one line per entry"]],300)+bi("payUrl","Payment link (e.g. a Stripe or PayPal link)",bz.payUrl,"url",300)+'<div class="field"><label class="f" for="b-payNote">Payment instructions</label><textarea id="b-payNote" rows="2" placeholder="Terms, thank-you note">'+esc(bz.payNote)+"</textarea></div></section>";
+  let h='<section class="card"><h2>Business details (shown on invoices)</h2><div class="row">'+bi("name","Business name",bz.name)+bi("contact","Your name (person to pay)",bz.contact)+bi("email","Email",bz.email)+bi("phone","Phone",bz.phone,"tel")+bi("website","Website",bz.website)+bi("taxId","Tax ID",bz.taxId,"text",140)+'</div><div class="field"><label class="f" for="b-address">Address</label><textarea id="b-address" rows="2">'+esc(bz.address)+'</textarea></div><div class="row">'+bi("prefix","Invoice prefix",bz.prefix,"text",110)+bi("nextNo","Next number",bz.nextNo,"number",110)+bi("taxRate","Tax %",bz.taxRate,"number",100)+bi("dueDays","Due in (days)",bz.dueDays,"number",110)+'</div>'+bs("layout","Invoice layout",[["summary","Summary: total hours × rate"],["itemized","Itemized: one line per entry"]],300)+bi("payUrl","Payment link (e.g. a Stripe or PayPal link)",bz.payUrl,"url",300)+'<div class="field"><label class="f" for="b-payNote">Payment instructions</label><textarea id="b-payNote" rows="2" placeholder="Terms, thank-you note">'+esc(bz.payNote)+"</textarea></div></section>";
   h+='<section class="card"><h2>Bank details for ACH</h2><p class="muted small" style="margin-top:0">Printed on your invoices once both routing and account number are filled in.</p><div class="row">'+bi("achName","Account holder name",bz.achName)+bi("achBank","Bank name",bz.achBank)+'</div><div class="row">'+bi("achRouting","Routing number (9 digits)",bz.achRouting)+bi("achAccount","Account number",bz.achAccount)+bs("achType","Account type",[["Checking","Checking"],["Savings","Savings"]],140)+"</div></section>";
   h+='<section class="card"><h2>Recurring entries</h2><p class="muted small" style="margin-top:0">Automatically logged on the days you choose, for example a daily standup or a retainer block.</p>';
   h+=S.recurring.length?S.recurring.map(r=>'<div class="entry"><span class="dot" style="background:'+((proj(r.projectId)||{}).color||"#999")+'"></span><div class="t"><b>'+esc((proj(r.projectId)||{name:"(deleted)"}).name)+" \u00b7 "+hm(r.secs)+"</b><span>"+r.days.map(d=>days[d]).join(", ")+(r.desc?" \u00b7 "+esc(r.desc):"")+'</span></div><button class="btn ghost sm" data-a="rc-del" data-id="'+r.id+'">\u2715</button></div>').join(""):'<p class="muted small">None yet.</p>';
