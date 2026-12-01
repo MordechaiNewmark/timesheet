@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Billing Notes</title>
+<link rel="manifest" href="/notes.webmanifest"><meta name="theme-color" content="#1f6f5c"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><link rel="icon" href="/icons/icon-192.png">
+<meta name="apple-mobile-web-app-title" content="Notes">
+<style>
+:root{--bg:#f4f1ea;--card:#fffdf8;--ink:#1d2420;--muted:#6b726c;--line:#e3ded2;--soft:#efeadf;--accent:#1f6f5c;--accent-ink:#fff;--danger:#b3402e}
+@media (prefers-color-scheme:dark){:root{--bg:#111613;--card:#192019;--ink:#e8ebe6;--muted:#93a099;--line:#28322d;--soft:#202922;--accent:#4fb99b;--accent-ink:#0b1410;--danger:#e0705c}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+main{max-width:640px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) 16px calc(60px + env(safe-area-inset-bottom))}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+h1{font-size:22px;margin:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+input,textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;min-width:0}
+textarea{resize:vertical;display:block}
+input:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:transparent}
+button{font:600 14px system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:9px 14px;cursor:pointer}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button.big{width:100%;padding:13px;font-size:16px;margin-top:10px}
+button.link{border:0;background:none;color:var(--muted);padding:8px 6px;font-weight:500}
+button:disabled{opacity:.5;cursor:default}
+.muted{color:var(--muted);font-size:13px}
+.tabs{display:flex;gap:4px;background:var(--soft);padding:4px;border-radius:12px;margin:18px 0 6px}
+.tabs button{flex:1;border:0;background:none;color:var(--muted)}
+.tabs button[aria-selected=true]{background:var(--card);color:var(--ink)}
+.day{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:16px 0 8px;font-weight:700}
+.text{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 6px}
+.acts{display:flex;flex-wrap:wrap;gap:2px;align-items:center;margin:0 -6px -6px}
+.acts .push{margin-left:auto}
+.entry{border-top:1px solid var(--line);padding:10px 0}
+.entry .two{display:grid;grid-template-columns:1fr 84px;gap:8px;margin-bottom:8px}
+.entry .rem{font-size:13px;color:var(--muted);margin:6px 0 0}
+.entry .foot{display:flex;justify-content:flex-end;margin-top:8px}
+.err{color:var(--danger);font-size:14px;min-height:20px;margin:6px 0}
+#toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 16px;font-size:14px;max-width:90%;display:none}
+label{display:block;font-size:13px;font-weight:700;color:var(--muted);margin:10px 0 4px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Billing Notes</h1><button class="link" id="signout" data-a="signout" hidden>Sign out</button></header>
+
+  <section id="auth" class="card" hidden>
+    <label for="a-e">Email</label><input id="a-e" type="email" autocomplete="email" maxlength="200">
+    <label for="a-p">Password (8+ characters)</label><input id="a-p" type="password" autocomplete="current-password" maxlength="200">
+    <div id="a-codebox" hidden><label for="a-c">Invite code</label><input id="a-c" autocomplete="off" maxlength="100"></div>
+    <div class="err" id="a-err"></div>
+    <button class="primary big" data-a="auth" id="a-go">Sign in</button>
+    <button class="link" data-a="mode" id="a-mode" style="width:100%">Create an account</button>
+  </section>
+
+  <div id="app" hidden>
+    <section class="card">
+      <textarea id="new" rows="4" maxlength="4000" aria-label="New note" placeholder="What did you just do?"></textarea>
+      <button class="primary big" data-a="add">Save note</button>
+      <div class="muted" style="margin-top:8px">To speak it, use the microphone on your phone keyboard, or press Windows key + H on a computer. Leave out client names.</div>
+    </section>
+    <div class="muted" id="sync" role="status"></div>
+    <div class="tabs" role="tablist"><button role="tab" data-a="tab" data-v="open" id="t-open">To bill</button><button role="tab" data-a="tab" data-v="done" id="t-done">Billed</button></div>
+    <div id="list"></div>
+  </div>
+</main>
+<div id="toast" role="status"></div>
+<script>
+(function(){
+"use strict";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uid=()=>Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,10);
+const LAST="notes.user",DRAFT="notes.typing";
+const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+const drop=k=>{try{localStorage.removeItem(k)}catch(e){}};
+
+let user=null,notes=[],tab="open",register=false,needsCode=false,timer=null,syncing=false,again=false,offline=false,stale=false;
+let editing="",armed="",busy={};
+
+const key=()=>"notes.v1."+user.id;
+const find=id=>notes.find(n=>n.id===id);
+function keep(){if(!write(key(),notes))toast("This device could not store the note. Check you are online.")}
+function touch(n){n.u=Math.max(Date.now(),n.u+1);n.dirty=true;keep();later()}
+
+let toastT=null;
+function toast(m){const t=$("#toast");t.textContent=m;t.style.display="block";clearTimeout(toastT);toastT=setTimeout(()=>{t.style.display="none"},3500)}
+
+/* ---------- sync ---------- */
+async function api(path,body){
+  const r=await fetch(path,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{cache:"no-store"});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error(j.error||"Request failed");e.status=r.status;throw e}
+  return j;
+}
+function later(){clearTimeout(timer);timer=setTimeout(sync,700);status()}
+async function sync(){
+  if(!user)return;
+  if(syncing){again=true;return}
+  syncing=true;clearTimeout(timer);
+  const who=user.id;
+  try{
+    // send local changes first, then take what other devices saved
+    for(;;){
+      const send=notes.filter(n=>n.dirty).slice(0,50);
+      if(!send.length)break;
+      const sent=send.map(n=>({id:n.id,u:n.u,del:!!n.del}));
+      await api("/api/notes",{save:send.filter(n=>!n.del),del:send.filter(n=>n.del).map(n=>n.id)});
+      if(!user||user.id!==who)return;
+      let moved=false;
+      sent.forEach(s=>{const n=find(s.id);if(n&&n.u===s.u){n.dirty=false;moved=true}});
+      notes=notes.filter(n=>!(n.del&&!n.dirty));keep();
+      if(!moved)break;
+    }
+    const j=await api("/api/notes");
+    if(!user||user.id!==who)return;
+    const mine=notes.filter(n=>n.dirty),ids=new Set(mine.map(n=>n.id));
+    const next=j.notes.filter(n=>!ids.has(n.id)).concat(mine);
+    const sig=a=>a.map(n=>n.id+":"+n.u+(n.del?"x":"")).sort().join();
+    const changed=sig(next)!==sig(notes);
+    notes=next;keep();offline=false;
+    if(changed)render();
+  }catch(e){
+    if(e.status===401){signedOut("Please sign in again. Notes on this device are kept.");return}
+    offline=true;
+  }finally{
+    syncing=false;status();
+    if(again){again=false;later()}
+  }
+}
+function status(){
+  const n=notes.filter(x=>x.dirty).length;
+  $("#sync").textContent=offline&&n?n+(n===1?" change is":" changes are")+" saved on this device and will upload when you are online.":offline?"Offline. New notes are saved on this device.":"";
+}
+
+/* ---------- screen ---------- */
+const dayKey=t=>{const d=new Date(t);return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate()};
+const dayName=t=>{const k=dayKey(t),y=new Date();y.setDate(y.getDate()-1);return k===dayKey(Date.now())?"Today":k===dayKey(y.getTime())?"Yesterday":new Date(t).toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"})};
+const btn=(a,id,label,cls,extra)=>'<button class="'+(cls||"link")+'" data-a="'+a+'" data-id="'+id+'"'+(extra||"")+">"+label+"</button>";
+function noteHtml(n){
+  const time=new Date(n.t).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
+  let h='<article class="card" data-note="'+n.id+'"><div class="muted">'+time+"</div>";
+  if(editing===n.id)return h+'<textarea id="edit" rows="4" maxlength="4000" aria-label="Edit note">'+esc(n.text)+'</textarea><div class="acts" style="margin-top:6px">'+btn("save-edit",n.id,"Save","primary")+btn("cancel",n.id,"Cancel")+"</div></article>";
+  h+='<div class="text">'+esc(n.text)+"</div>";
+  h+=n.entries.map((e,i)=>{const d='data-id="'+n.id+'" data-i="'+i+'"';
+    return '<div class="entry"><div class="two"><input '+d+' data-f="code" value="'+esc(e.code)+'" placeholder="Matter code" aria-label="Matter code" maxlength="60"><input '+d+' data-f="hours" value="'+esc(e.hours)+'" placeholder="Hours" aria-label="Hours" inputmode="decimal" maxlength="8"></div><textarea '+d+' data-f="desc" rows="2" maxlength="600" aria-label="Billing description">'+esc(e.desc)+"</textarea>"+(e.reminder?'<div class="rem">Reminder: '+esc(e.reminder)+"</div>":"")+'<div class="foot"><button data-a="copy-entry" '+d+">Copy description</button></div></div>"}).join("");
+  const draft=busy[n.id]?"Drafting…":armed==="redo"+n.id?"Tap again to replace drafts":n.entries.length?"Draft again":"Draft entry";
+  h+='<div class="acts">'+(n.done?"":btn("draft",n.id,draft,"link",busy[n.id]?" disabled":""))+btn("edit",n.id,"Edit")+btn("copy-note",n.id,"Copy note")+btn("del",n.id,armed==="del"+n.id?"Tap again to delete":"Delete")+btn("done",n.id,n.done?"Move back":"Mark billed","push")+"</div>";
+  return h+"</article>";
+}
+function render(){
+  if(!user)return;
+  // never rebuild the list under someone who is typing in it
+  const a=document.activeElement;
+  if(a&&$("#list").contains(a)&&/INPUT|TEXTAREA/.test(a.tagName)){stale=true;return}
+  stale=false;
+  const live=notes.filter(n=>!n.del);
+  const open=live.filter(n=>!n.done).length;
+  $("#t-open").textContent="To bill"+(open?" ("+open+")":"");
+  $("#t-open").setAttribute("aria-selected",tab==="open");
+  $("#t-done").setAttribute("aria-selected",tab==="done");
+  const show=live.filter(n=>n.done===(tab==="done")).sort((x,y)=>dayKey(y.t)-dayKey(x.t)||x.t-y.t);
+  let h="",last=0,any=false;
+  show.forEach(n=>{
+    const k=dayKey(n.t);
+    if(k!==last){
+      last=k;
+      const day=show.filter(x=>dayKey(x.t)===k),todo=day.filter(x=>!x.done&&!x.entries.length);
+      const hrs=day.reduce((s,x)=>s+x.entries.reduce((q,e)=>q+(parseFloat(e.hours)||0),0),0);
+      h+='<div class="day"><span>'+dayName(n.t)+(hrs?' <span class="muted">'+(Math.round(hrs*100)/100)+" h</span>":"")+"</span>"+(todo.length>1?'<button data-a="draft-day" data-v="'+k+'"'+(todo.some(x=>busy[x.id])?" disabled":"")+">Draft all "+todo.length+"</button>":"")+"</div>";
+      if(todo.length)any=true;
+    }
+    h+=noteHtml(n);
+  });
+  if(any)h+='<p class="muted">Drafting sends the note text to Claude (AI). Check every draft before you bill it.</p>';
+  $("#list").innerHTML=h||'<p class="muted" style="text-align:center;margin-top:24px">'+(tab==="done"?"Nothing marked as billed yet.":"No notes waiting. Save one after your next task.")+"</p>";
+}
+
+/* ---------- actions ---------- */
+function add(){
+  const text=$("#new").value.trim();
+  if(!text){$("#new").focus();return}
+  const now=Date.now();
+  const n={id:uid(),t:now,u:now,text:text,done:false,entries:[],dirty:true};
+  notes.push(n);keep();$("#new").value="";drop(DRAFT);tab="open";$("#new").blur();render();later();toast("Saved");
+}
+async function draft(list){
+  list=list.filter(n=>!busy[n.id]);
+  if(!list.length)return;
+  const sent=list.map(n=>({id:n.id,text:n.text}));
+  sent.forEach(n=>busy[n.id]=true);render();
+  try{
+    const j=await api("/api/draft",{notes:sent});
+    let none=0;
+    j.notes.forEach(r=>{
+      const n=find(r.id),was=sent.find(s=>s.id===r.id);
+      if(!n||n.del||!was||n.text!==was.text)return;
+      if(!r.entries.length){none++;return}
+      n.entries=r.entries;touch(n);
+    });
+    if(none)toast("No billable task found in "+(none===1?"one note.":none+" notes."));
+  }catch(e){
+    if(e.status===401){signedOut("Please sign in again.");return}
+    toast(e.status?e.message:"You are offline. Draft when you are back online.");
+  }finally{sent.forEach(n=>delete busy[n.id]);render()}
+}
+function copy(text){
+  const fail=()=>toast("Could not copy. Select the text and copy it.");
+  if(!navigator.clipboard){fail();return}
+  navigator.clipboard.writeText(text).then(()=>toast("Copied"),fail);
+}
+const ACT={
+  add:add,
+  tab:(b)=>{tab=b.dataset.v;editing="";render()},
+  edit:(b,n)=>{editing=n.id;render();const e=$("#edit");if(e)e.focus()},
+  cancel:()=>{editing="";render()},
+  "save-edit":(b,n)=>{const t=$("#edit").value.trim();if(!t){toast("A note cannot be empty. Use Delete instead.");return}if(t!==n.text){n.text=t;touch(n)}editing="";render()},
+  "copy-note":(b,n)=>copy(n.text),
+  "copy-entry":(b,n)=>copy(n.entries[b.dataset.i].desc),
+  done:(b,n)=>{n.done=!n.done;touch(n);render();toast(n.done?"Moved to Billed":"Moved to To bill")},
+  del:(b,n,was)=>{if(was!=="del"+n.id){armed="del"+n.id;render();return}n.del=true;touch(n);render()},
+  draft:(b,n,was)=>{if(n.entries.length&&was!=="redo"+n.id){armed="redo"+n.id;render();return}draft([n])},
+  "draft-day":(b)=>draft(notes.filter(n=>!n.del&&!n.done&&!n.entries.length&&String(dayKey(n.t))===b.dataset.v)),
+  auth:signIn,
+  mode:()=>{register=!register;authScreen("")},
+  signout:signOut
+};
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-a]");if(!b)return;
+  const n=b.dataset.id?find(b.dataset.id):null;
+  if(b.dataset.id&&!n)return;
+  const was=armed;armed="";
+  // a focused field inside the list would block the redraw that this tap asks for
+  if(document.activeElement&&$("#list").contains(document.activeElement)&&document.activeElement.tagName!=="BUTTON")document.activeElement.blur();
+  ACT[b.dataset.a](b,n,was);
+});
+document.addEventListener("input",e=>{
+  const t=e.target;
+  if(t.id==="new"){write(DRAFT,t.value);return}
+  if(t.dataset.f){const n=find(t.dataset.id);if(n&&n.entries[t.dataset.i]){n.entries[t.dataset.i][t.dataset.f]=t.value;touch(n)}}
+});
+document.addEventListener("focusout",()=>setTimeout(()=>{if(stale)render()},150));
+document.addEventListener("keydown",e=>{
+  if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)&&e.target.id==="new"){e.preventDefault();add()}
+  if(e.key==="Enter"&&/^a-[epc]$/.test(e.target.id))signIn();
+});
+document.addEventListener("visibilitychange",()=>{if(user)sync()});
+addEventListener("online",sync);
+setInterval(()=>{if(user&&document.visibilityState==="visible"&&(offline||notes.some(n=>n.dirty)))sync()},20000);
+
+/* ---------- sign in ---------- */
+function authScreen(msg){
+  $("#auth").hidden=false;$("#app").hidden=true;$("#signout").hidden=true;
+  $("#a-go").textContent=register?"Create account":"Sign in";
+  $("#a-mode").textContent=register?"I already have an account":"Create an account";
+  $("#a-codebox").hidden=!(register&&needsCode);
+  $("#a-err").textContent=msg;
+}
+function enter(u){
+  user={id:u.id,email:u.email};write(LAST,user);notes=read(key())||[];editing="";armed="";
+  $("#auth").hidden=true;$("#app").hidden=false;$("#signout").hidden=false;
+  $("#new").value=read(DRAFT)||"";
+  render();status();sync();
+  if(matchMedia("(pointer:fine)").matches)$("#new").focus();
+}
+function signedOut(msg){user=null;notes=[];drop(LAST);clearTimeout(timer);$("#list").innerHTML="";authScreen(msg)}
+async function signIn(){
+  const go=$("#a-go");if(go.disabled)return;go.disabled=true;$("#a-err").textContent="";
+  try{
+    const j=await api("/api/auth",{action:register?"register":"login",email:$("#a-e").value,password:$("#a-p").value,code:$("#a-c").value});
+    $("#a-p").value="";enter(j.user);
+  }catch(e){$("#a-err").textContent=e.status?e.message:"Cannot reach the server."}
+  go.disabled=false;
+}
+async function signOut(){
+  await sync();
+  if(!user)return;
+  if(notes.some(n=>n.dirty)){toast("Some notes have not uploaded yet. Connect to the internet, then sign out.");return}
+  try{await api("/api/auth",{action:"logout"})}catch(e){toast("Cannot sign out while offline.");return}
+  // leave nothing behind on a shared or work computer
+  drop(key());drop(DRAFT);signedOut("");
+}
+async function boot(){
+  const last=read(LAST);
+  if(last)enter(last);
+  try{
+    const r=await fetch("/api/auth",{cache:"no-store"});
+    const j=await r.json().catch(()=>({}));
+    needsCode=!!j.needsCode;
+    if(r.ok&&j.user){if(!user||user.id!==j.user.id)enter(j.user);return}
+    if(r.status===401)signedOut(last?"Please sign in again. Notes on this device are kept.":"");
+    else if(!user)authScreen(j.error||"Server error");
+  }catch(e){if(!user)authScreen("Cannot reach the server.")}
+}
+boot();
+try{if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}))}catch(e){}
+})();
+</script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 // Minimal service worker: app shell works offline; API calls are never cached.
-const CACHE = "timesheet-shell-v1";
+const CACHE = "timesheet-shell-v2";
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/manifest.webmanifest"])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/manifest.webmanifest", "/notes", "/notes.webmanifest"])).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(
@@ -14,7 +14,7 @@ self.addEventListener("fetch", (e) => {
   e.respondWith(
     fetch(e.request)
       .then((r) => {
-        if (r.ok && (e.request.mode === "navigate" || u.pathname === "/manifest.webmanifest")) {
+        if (r.ok && (e.request.mode === "navigate" || u.pathname.endsWith(".webmanifest"))) {
           const copy = r.clone();
           caches.open(CACHE).then((c) => c.put(e.request, copy));
         }

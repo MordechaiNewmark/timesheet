@@ -51,6 +51,7 @@ export default async function handler(req, res) {
         { sql: "DELETE FROM state WHERE user_id = ?", args: [user.id] },
         { sql: "DELETE FROM portal_links WHERE user_id = ?", args: [user.id] },
         { sql: "DELETE FROM api_keys WHERE user_id = ?", args: [user.id] },
+        { sql: "DELETE FROM notes WHERE user_id = ?", args: [user.id] },
         { sql: "DELETE FROM team_members WHERE user_id = ?", args: [user.id] },
         { sql: "DELETE FROM limits WHERE k LIKE ?", args: ["%" + user.id + "%"] },
       ];

@@ -1,6 +1,10 @@
 {
   "cleanUrls": true,
   "functions": {
+    "api/draft.js": {
+      "maxDuration": 60,
+      "includeFiles": "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/**"
+    },
     "api/parse.js": {
       "maxDuration": 60,
       "includeFiles": "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/**"
